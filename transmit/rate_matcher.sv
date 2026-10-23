@@ -18,7 +18,7 @@ module rate_match_tx #(
     // Use a common input/output clock until a real rate matcher is modeled.
     // FIFO flags describe bypass availability; there is no actual FIFO yet.
     assign data_out = data_in;
-    assign valid_out = valid_in && !rst;
+    assign valid_out = valid_in && rst; // active low reset
     assign fifo_empty = !valid_out;
     assign fifo_full = 1'b0;
 

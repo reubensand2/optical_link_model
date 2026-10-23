@@ -11,8 +11,8 @@ module symbol_mapper #(
     // bit is the MSB of the Gray label: {data_in[2*i], data_in[2*i+1]}.
     // Gray labels in increasing amplitude order: 00, 01, 11, 10.
     // Outputs are signed digital amplitudes, not voltages.
-    always_ff @(posedge clk) begin
-        if (rst) begin
+    always_ff @(posedge clk or negedge rst) begin
+        if (!rst) begin
             for (int i = 0; i < N_SYMBOLS; i++)
                 pam4_symbols[i] <= 3'sd0;
         end 

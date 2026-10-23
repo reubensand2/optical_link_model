@@ -1,13 +1,13 @@
 `timescale 1ps / 1fs
 
-module serializer_64to1_128G (
+module serializer_64to1 (
     input   logic   clk_64g,
     input   logic   rst_n,
-    input   logic   seq_en,
-    output  logic   data_out
+    input   logic  [63:0] serializer_in,
+    output  logic   data_out,
+    output  wire    clk_parallel   // Clock for the upstream DSP output register
 );
 
-    logic [63:0] prbs_64b;
     logic [31:0] data_32b;
     logic [15:0] data_16b;
     logic [7:0]  data_8b;
@@ -15,13 +15,9 @@ module serializer_64to1_128G (
     logic [1:0]  data_2b;
     logic clk_32g, clk_16g, clk_8g, clk_4g, clk_2g;
 
-    // 64 bits of data at 2G
-    prbs7_gen_64b prbs (
-        .clk(clk_2g),
-        .rst_n(rst_n),
-        .en(seq_en),
-        .data_out(prbs_64b)
-    );
+    // Legacy clock names describe ratios, not fixed frequencies.
+    // clk_parallel = clk_64g / 32; output changes on both clk_64g edges.
+    assign clk_parallel = clk_2g;
 
     clk_divider clk_64to32 (
         .clk(clk_64g),
@@ -57,7 +53,7 @@ module serializer_64to1_128G (
         .clk_slow(clk_2g), 
         .clk_fast(clk_4g),
         .rst_n(rst_n),
-        .data_in(prbs_64b), 
+        .data_in(serializer_in),
         .data_out(data_32b)
     );
 
@@ -108,9 +104,9 @@ module serializer_64to1_128G (
 endmodule
 
 /*
-    1. On rising edge of slow: PRBS generates 64 bit word A
+    1. On rising edge of slow: upstream register generates 64 bit word A
     2. When slow clock is low: mux outputs upper half of word A, latches lower half of word A
-    3. When slow clock is high: mux outputs latched lower half of word A, PRBS is generates word B
+    3. When slow clock is high: mux outputs latched lower half; upstream register can update
     4. Retime output each half cycle of slow clock (using fast clock)
 */
 module ser_stage_wretime #(

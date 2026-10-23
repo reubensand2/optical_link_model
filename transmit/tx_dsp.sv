@@ -13,8 +13,8 @@ module tx_dsp #(
     // Registered FIR bypass. Keep the coefficient interface for the future
     // filter; fir_taps is currently unused. Symbol 0 remains earliest in time.
     // The signed source is sign-extended on assignment, preserving its value.
-    always_ff @(posedge clk) begin
-        if (rst) begin
+    always_ff @(posedge clk or negedge rst) begin
+        if (!rst) begin
             for (int i = 0; i < N_SYMBOLS; i++)
                 dsp_data_out[i] <= '0;
         end else begin

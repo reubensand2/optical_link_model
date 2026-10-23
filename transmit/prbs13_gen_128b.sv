@@ -29,8 +29,8 @@ module prbs13_gen_128b #(
         lfsr_d = s;
     end
 
-    always_ff @(posedge clk) begin
-        if (rst) begin
+    always_ff @(posedge clk or negedge rst) begin
+        if (!rst) begin
             lfsr_q   <= SEED;
             data_out <= '0;
         end else if (en) begin
