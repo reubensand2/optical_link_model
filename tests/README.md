@@ -1,50 +1,90 @@
-# Full digital link test
+# Electrical link model
 
-`optical_link` connects PRBS13 -> rate-match bypass -> PAM4 mapper -> DSP bypass
--> seven serializer lanes -> seven deserializer lanes -> PAM4 demapper -> PRBS13
-checker. The analog/optical path and ADC are temporarily bypassed.
+`optical_link.sv` now instantiates the full electrical path:
 
-Run locally from `C:\Users\reubs\research\optical_link_model` in PowerShell:
+PRBS13 -> TX rate matcher -> PAM4 mapper -> TX DSP -> seven serializer lanes
+-> DAC/driver -> VGA/CTLE -> ADC -> RX DSP -> slicer -> demapper -> RX rate matcher
+-> PRBS13 checker.
+
+The optical device, fiber, photodiode, and TIA are omitted. DAC voltage outputs
+connect directly to the VGA/CTLE. Recovery uses real voltages, not a digital copy
+of the transmitted samples. The old ADC/digital testbenches and temporary
+deserializer have been replaced by one bench for the complete link.
+
+## Run
+
+From `C:\Users\reubs\research\optical_link_model` in PowerShell:
 
 ```powershell
-iverilog -g2012 -s tb_digital_link -o digital_link.vvp -f tests/digital_link.f
-vvp digital_link.vvp
+iverilog -g2012 -s tb_electrical_link -o electrical_link.vvp -f tests/electrical_link.f
+vvp electrical_link.vvp
 ```
 
-Icarus is installed at `C:\iverilog\bin\iverilog.exe`; `vvp.exe` is in the same
-directory. Both executables are currently on PATH. No remote server is needed.
-Icarus may print constant-select sensitivity notices; this version still
-elaborates and runs the test.
-
-For later testing on the Xcelium server (not yet run there):
+Icarus and vvp run locally from `C:\iverilog\bin`, currently on PATH. The installed
+Icarus version prints constant-select sensitivity notices but runs successfully.
+For Xcelium (not yet verified on the server):
 
 ```text
-xrun -64bit -sv -f tests/digital_link.f -top tb_digital_link -R
+xrun -64bit -sv -f tests/electrical_link.f -top tb_electrical_link -R
 ```
 
-The explicit file list excludes the duplicate `receive/symbol_mapper.sv` module.
+The bench supplies clocks, reset, configuration, and controlled disturbances.
+All link blocks are instantiated inside `optical_link`.
 
-The test pulses active-low asynchronous `rst`, waits 20 parallel cycles for the
-pipeline to fill, and asserts `check_en`. The first enabled word acquires phase;
-it must be clean and is excluded from counting. The checker then checks 128,000
-bits and requires zero errors. Finally, the test changes one serialized sample
-to a Gray-adjacent PAM4 level and requires exactly one bit error. Both checks
-passed locally with Icarus.
+## Timing and interface
 
-The clock models 26.5625 GHz half rate (53.125 GS/s), with a nominal 830.078125 MHz
-parallel clock. The 1 fs time precision rounds edge times slightly. TX and RX
-use separate, phase-aligned divider chains. This ideal digital test does not
-establish analog bandwidth, clock-recovery performance, or Xcelium support.
+- `clk_half_rate`: nominal 26.5625 GHz, with DAC updates on both edges.
+- `clk_sample`: nominal 53.125 GHz; place its rising edges halfway between DAC
+  updates. The bench uses 18.824 ps half-rate edge spacing and 9.412 ps sampling
+  half periods, approximating the target rates at 1 fs precision.
+- `clk_parallel`: TX word clock, nominal 830.078125 MHz.
+- `rst`: active-low asynchronous reset; pulse low before operation.
+- `adc_valid`: marks publication of 64 ADC samples, for one sampling-clock cycle.
+- `recovered_valid`: marks a complete recovered word after the RX rate matcher.
+  This replaces the old `rx_clk_parallel` port; it is a valid strobe, not a clock.
+- RX processing and the checker use `clk_sample`, with valid signals enabling
+  one operation per word. This ideal-model scheduling does not require hardware
+  parallel DSP to operate at the sampling frequency.
+- `check_en`: keep low through startup. Low on a sampling edge clears the checker
+  measurement and requires phase reacquisition.
 
-Top-level signals:
+Sample 0 and recovered bit 0 are earliest in time. The checker's first enabled
+valid word must be clean; it initializes phase and is excluded from counts.
+Subsequent checks use an independent LFSR. `checker_ready` means phase acquired,
+not independently proven lock. `global_error` and `bit_errors` hold the result
+for the latest checked word. BER is the real-valued ratio of `error_count` to
+`bit_count` when the denominator is nonzero.
 
-- `rst`: active low; pulse low before operation.
-- `check_en`: hold low through startup. Low on an RX word edge clears the
-  measurement; assert again for phase reacquisition.
-- `clk_parallel`: TX word clock; `rx_clk_parallel`: RX word/checker clock.
-- `serial_data_out`: complete signed seven-bit sample, not a serial bit stream.
-- `samples[0]` and `recovered_bits[0]`: earliest sample/bit in each recovered word.
-- `checker_ready`: phase acquired, not independently verified lock.
-- `global_error` and `bit_errors`: result for the latest checked word.
-- `error_count` and `bit_count`: cumulative counts. BER is their real-valued ratio
-  when `bit_count` is nonzero. `global_error` is not sticky.
+## Scaling
+
+The TX mapper produces -3/-1/+1/+3. `DSP_GAIN` defaults to 21 at seven DAC bits,
+producing -63/-21/+21/+63; the TX DSP saturates instead of wrapping.
+The clockless DAC uses `v_diff = signed_code * V_FS_DIFF / 2**B_DAC`, with
+`v_p = V_CM + v_diff/2` and `v_n = V_CM - v_diff/2`.
+Default `V_FS_DIFF=4 V` gives 3.9375 Vpp differential. `V_CM=1 V` is illustrative,
+not a device specification.
+
+`B_ADC` and `ADC_FS_DIFF` are independent ADC parameters (defaults 7 and 4 V).
+The ADC rounds to nearest, ties away from zero, saturates, and publishes a whole
+64-sample group while retaining a private buffer for the next group.
+`B_DSP` defaults to 12 and must be >= B_ADC; the RX bypass preserves ADC code units.
+`RX_THRESH_LOW/MID/HIGH` default to -42/0/+42. Adjust them if TX amplitude, ADC
+resolution/range, or DSP scaling changes. Exact ties select the upper region.
+The slicer produces -3/-1/+1/+3, which demap to Gray labels 00/01/11/10.
+
+FIR inputs are currently unused. VGA/CTLE is a unity-gain voltage bypass; rate
+matchers have no storage or clock-domain crossing. Noise, jitter, bandwidth,
+load effects, and internal SAR conversion timing are not modeled yet.
+
+## Verification
+
+The full electrical test passed locally:
+
+- 128,000 clean bits with zero errors.
+- 100 receiver words with a 20 mV differential ADC-input offset, zero errors.
+- One corrupted analog sample, exactly one recovered bit error.
+- 71,680 DAC differential-voltage/common-mode checks.
+
+Disturbances use test-only real-net overrides at ADC input nets. The normal path
+includes VGA/CTLE. Test expectations use the default model parameters. This
+verifies ideal electrical recovery, not optical performance or noisy-link BER.

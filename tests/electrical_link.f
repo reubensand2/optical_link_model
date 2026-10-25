@@ -1,0 +1,15 @@
+optical_link.sv
+transmit/prbs13_gen_128b.sv
+transmit/rate_matcher.sv
+transmit/symbol_mapper.sv
+transmit/tx_dsp.sv
+transmit/serializer.sv
+transmit/dac_driver.sv
+receive/vga_ctle.sv
+receive/adc.sv
+receive/rx_dsp.sv
+receive/rx_slicer.sv
+receive/symbol_demapper.sv
+receive/rate_matcher.sv
+receive/prbs13_checker.sv
+tests/tb_electrical_link.sv

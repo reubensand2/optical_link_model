@@ -1,21 +1,36 @@
 `timescale 1ps / 1fs
 
-// Digital loopback: PRBS -> PAM4 -> DSP -> serializers -> RX -> PRBS checker.
+// Electrical loop: PRBS -> TX -> DAC/driver -> VGA/CTLE -> ADC -> RX -> checker.
 // serial_data_out is the complete signed DAC input word at each sample time.
-// Analog/optical blocks will replace the direct TX-to-RX connection later.
+// Optical device, fiber, photodiode, and TIA are omitted for now: the DAC's
+// real voltage outputs connect directly to the VGA/CTLE bypass inputs.
 module optical_link #(
     parameter int unsigned B_DAC = 7,
-    parameter int unsigned N_TAPS = 3
+    parameter int unsigned B_ADC = 7,
+    parameter int unsigned B_DSP = 12,
+    parameter int unsigned N_TAPS = 3,
+    parameter int DSP_GAIN = ((2**(B_DAC-1))-1) / 3,
+    parameter real V_FS_DIFF = 4.0,
+    parameter real V_CM = 1.0,
+    parameter real ADC_FS_DIFF = 4.0,
+    // Thresholds in ADC/DSP code units. Defaults match nominal +/-21, +/-63.
+    parameter int RX_THRESH_LOW = -42,
+    parameter int RX_THRESH_MID = 0,
+    parameter int RX_THRESH_HIGH = 42
 ) (
     input  logic clk_half_rate,       // 26.5625 GHz for 53.125 GS/s
+    input  logic clk_sample,          // 53.125 GHz; sample halfway between DAC updates
     input  logic rst,                 // Active low
     input  logic check_en,            // Enable after the full pipeline fills
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
-    output wire rx_clk_parallel,
-    output wire signed [B_DAC-1:0] samples [63:0],
+    output wire real v_p,
+    output wire real v_n,
+    output wire signed [B_ADC-1:0] samples [63:0],
+    output wire adc_valid,
     output wire [127:0] recovered_bits,
+    output wire recovered_valid,
     output wire checker_ready,
     output wire global_error,
     output wire [127:0] bit_errors,
@@ -28,6 +43,11 @@ module optical_link #(
     wire signed [B_DAC-1:0] dsp_data [63:0];
     wire [63:0] serializer_data [B_DAC-1:0];
     wire [B_DAC-1:0] lane_parallel_clocks;
+    wire real afe_p, afe_n;
+    wire signed [B_DSP-1:0] rx_dsp_data [63:0];
+    wire signed [2:0] rx_symbols [63:0];
+    wire [127:0] demapped_bits;
+    wire rx_dsp_valid, slicer_valid, demapper_valid;
 
     // All lane dividers share reset and the same ideal clock, so they have
     // identical phases. Lane 0 supplies the common upstream word clock.
@@ -48,7 +68,7 @@ module optical_link #(
         .pam4_symbols(pam4_symbols)
     );
 
-    tx_dsp #(.B_DAC(B_DAC), .N_TAPS(N_TAPS)) dsp (
+    tx_dsp #(.B_DAC(B_DAC), .N_TAPS(N_TAPS), .OUTPUT_GAIN(DSP_GAIN)) dsp (
         .clk(clk_parallel), .rst(rst), .pam4_symbols(pam4_symbols),
         .fir_taps(fir_taps), .dsp_data_out(dsp_data)
     );
@@ -66,11 +86,47 @@ module optical_link #(
         );
     end
 
-    pam4_rx_digital #(.B_DAC(B_DAC)) rx (
-        .clk_half_rate(clk_half_rate), .rst_n(rst), .check_en(check_en),
-        .data_in(serial_data_out), .clk_parallel(rx_clk_parallel),
-        .samples(samples), .recovered_bits(recovered_bits),
-        .checker_ready(checker_ready), .global_error(global_error),
+    dac_driver #(.B_DAC(B_DAC), .V_FS_DIFF(V_FS_DIFF), .V_CM(V_CM)) dac (
+        .serializer_in(serial_data_out), .v_p(v_p), .v_n(v_n)
+    );
+
+    vga_ctle afe (
+        .v_p_in(v_p), .v_n_in(v_n), .v_p_out(afe_p), .v_n_out(afe_n)
+    );
+
+    adc #(.B_ADC(B_ADC), .V_FS_DIFF(ADC_FS_DIFF)) adc_converter (
+        .clk(clk_sample), .rst(rst), .v_p(afe_p), .v_n(afe_n),
+        .adc_data_out(samples), .valid_out(adc_valid)
+    );
+
+    rx_dsp #(.B_ADC(B_ADC), .B_DSP(B_DSP), .N_TAPS(N_TAPS)) rx_dsp_bypass (
+        .clk(clk_sample), .rst(rst), .valid_in(adc_valid),
+        .adc_data_in(samples), .fir_taps(fir_taps),
+        .dsp_data(rx_dsp_data), .valid_out(rx_dsp_valid)
+    );
+
+    rx_slicer #(.B_DSP(B_DSP), .THRESH_LOW(RX_THRESH_LOW),
+                .THRESH_MID(RX_THRESH_MID), .THRESH_HIGH(RX_THRESH_HIGH)) slicer (
+        .clk(clk_sample), .rst(rst), .valid_in(rx_dsp_valid),
+        .dsp_data(rx_dsp_data), .pam4_symbols(rx_symbols), .valid_out(slicer_valid)
+    );
+
+    symbol_demapper demapper (
+        .clk(clk_sample), .rst(rst), .valid_in(slicer_valid),
+        .pam4_symbols(rx_symbols), .data_out(demapped_bits), .valid_out(demapper_valid)
+    );
+
+    rate_match_rx rx_rate_matcher (
+        .clk_input(clk_sample), .clk_output(clk_sample), .rst(rst),
+        .data_in(demapped_bits), .valid_in(demapper_valid),
+        .data_out(recovered_bits), .valid_out(recovered_valid),
+        .fifo_full(), .fifo_empty()
+    );
+
+    prbs13_checker_128b prbs_check (
+        .clk(clk_sample), .rst_n(rst), .en(check_en),
+        .valid_in(recovered_valid), .data_in(recovered_bits),
+        .ready(checker_ready), .global_error(global_error),
         .bit_errors(bit_errors), .error_count(error_count), .bit_count(bit_count)
     );
 
