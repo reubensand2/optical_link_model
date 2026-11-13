@@ -9,7 +9,7 @@ module tb_electrical_link;
     logic check_en = 0;
     real fir_taps [2:0];
     wire clk_parallel, adc_valid, recovered_valid;
-    wire real v_p, v_n;
+    real v_p, v_n;
     wire signed [6:0] serial_data_out;
     wire signed [6:0] samples [63:0];
     wire [127:0] recovered_bits, bit_errors;

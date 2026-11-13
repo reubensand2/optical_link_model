@@ -34,8 +34,8 @@ module optical_link #(
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
-    output wire real v_p,
-    output wire real v_n,
+    output real v_p,
+    output real v_n,
     output wire signed [B_ADC-1:0] samples [63:0],
     output wire adc_valid,
     output wire [127:0] recovered_bits,
@@ -52,9 +52,9 @@ module optical_link #(
     wire signed [B_DAC-1:0] dsp_data [63:0];
     wire [63:0] serializer_data [B_DAC-1:0];
     wire [B_DAC-1:0] lane_parallel_clocks;
-    wire real afe_p, afe_n;
-    wire real p_opt_tx, p_opt_rx, i_pd_out;
-    wire real tia_p, tia_n;
+    real afe_p, afe_n;
+    real p_opt_tx, p_opt_rx, i_pd_out;
+    real tia_p, tia_n;
     wire signed [B_DSP-1:0] rx_dsp_data [63:0];
     wire signed [2:0] rx_symbols [63:0];
     wire [127:0] demapped_bits;

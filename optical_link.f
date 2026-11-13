@@ -16,4 +16,4 @@ receive/rx_slicer.sv
 receive/symbol_demapper.sv
 receive/rate_matcher.sv
 receive/prbs13_checker.sv
-tests/tb_electrical_link.sv
+tests/tb_optical_link.sv
