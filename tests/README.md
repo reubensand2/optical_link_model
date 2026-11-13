@@ -1,22 +1,22 @@
-# Electrical link model
+# Ideal IMDD link model
 
-`optical_link.sv` now instantiates the full electrical path:
+`optical_link.sv` now instantiates the full ideal single-wavelength IMDD path:
 
 PRBS13 -> TX rate matcher -> PAM4 mapper -> TX DSP -> seven serializer lanes
--> DAC/driver -> VGA/CTLE -> ADC -> RX DSP -> slicer -> demapper -> RX rate matcher
+-> DAC/driver -> optical device -> fiber -> photodiode -> TIA -> VGA/CTLE -> ADC
+-> RX DSP -> slicer -> demapper -> RX rate matcher
 -> PRBS13 checker.
 
-The optical device, fiber, photodiode, and TIA are omitted. DAC voltage outputs
-connect directly to the VGA/CTLE. Recovery uses real voltages, not a digital copy
-of the transmitted samples. The old ADC/digital testbenches and temporary
-deserializer have been replaced by one bench for the complete link.
+Recovery runs through the optical-power and photocurrent signals, not a digital
+copy of transmitted samples. The established `tb_optical_link` name and file
+list are retained, but the test now exercises the optical blocks too.
 
 ## Run
 
 From `C:\Users\reubs\research\optical_link_model` in PowerShell:
 
-```powershell
-iverilog -g2012 -s tb_electrical_link -o electrical_link.vvp -f tests/electrical_link.f
+```bash
+iverilog -g2012 -s tb_optical_link -o electrical_link.vvp -f optical_link.f
 vvp electrical_link.vvp
 ```
 
@@ -25,7 +25,7 @@ Icarus version prints constant-select sensitivity notices but runs successfully.
 For Xcelium (not yet verified on the server):
 
 ```text
-xrun -64bit -sv -f tests/electrical_link.f -top tb_electrical_link -R
+xrun -64bit -sv -f optical_link.f -top tb_optical_link -R
 ```
 
 The bench supplies clocks, reset, configuration, and controlled disturbances.
@@ -78,13 +78,42 @@ load effects, and internal SAR conversion timing are not modeled yet.
 
 ## Verification
 
-The full electrical test passed locally:
+The full ideal IMDD test passed locally:
 
 - 128,000 clean bits with zero errors.
 - 100 receiver words with a 20 mV differential ADC-input offset, zero errors.
 - One corrupted analog sample, exactly one recovered bit error.
 - 71,680 DAC differential-voltage/common-mode checks.
+- Modulator power, lossless fiber power, photodiode current, and TIA differential
+  voltage/common-mode checks on those same observation events.
 
 Disturbances use test-only real-net overrides at ADC input nets. The normal path
 includes VGA/CTLE. Test expectations use the default model parameters. This
-verifies ideal electrical recovery, not optical performance or noisy-link BER.
+verifies ideal link recovery, not realistic optical performance or noisy-link BER.
+
+## Ideal optical equations
+
+All four new modules are clockless and use real values in SI units. The optical
+interface is power in watts; it does not yet represent optical field or phase.
+
+- `transmit/optical_device.sv`: `P_out = P_BIAS + K_W_PER_V * (v_p-v_n)`, clamped
+  to zero and `P_LASER`. Defaults are 1 mW bias, 0.25 mW/V slope, and 2 mW maximum
+  available power. This is an ideal linear intensity transfer, not an MZM cosine
+  transfer. No extra symbol mapping is performed here.
+- `fiber.sv`: `P_out = P_in * 10**(-LOSS_DB/10)`. Default total loss is zero.
+  There is no propagation delay, dispersion, or polarization behavior yet.
+- `receive/photodiode.sv`: `I_out = RESPONSIVITY * P_in + I_DARK`. Defaults are
+  0.8 A/W and zero dark current. No shot noise, saturation, or bandwidth limit.
+- `receive/tia.sv`: `v_diff = Z_T * (I_in-I_BIAS)`, then symmetric outputs around
+  `V_CM`. Defaults are 5 kohm, 0.8 mA fixed current subtraction, and 1 V common mode.
+
+Top-level optical parameters are `OPTICAL_P_BIAS`, `OPTICAL_K_W_PER_V`,
+`LASER_POWER`, `FIBER_LOSS_DB`, `PD_RESPONSIVITY`, `PD_I_DARK`, `TIA_Z_T`,
+`TIA_I_BIAS`, and `TIA_V_CM`. These illustrative values are not device data.
+The default signal gain is `0.00025 * 0.8 * 5000 = 1 V/V`, and the nominal DC
+photocurrent is `0.001 * 0.8 = 0.0008 A`, exactly canceled by the TIA reference.
+For example, +1 V at the driver becomes 1.25 mW, then 1 mA, then +1 V at the TIA.
+The clipping bounds are inactive for the default PAM4 drive levels.
+
+TIA bias and gain do not automatically track fiber loss or other parameter
+changes. Such changes can shift the ADC levels and require receiver adjustment.

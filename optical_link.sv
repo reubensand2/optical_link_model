@@ -1,9 +1,9 @@
 `timescale 1ps / 1fs
 
-// Electrical loop: PRBS -> TX -> DAC/driver -> VGA/CTLE -> ADC -> RX -> checker.
+// Ideal IMDD link: TX -> optical device -> fiber -> photodiode -> TIA -> RX.
 // serial_data_out is the complete signed DAC input word at each sample time.
-// Optical device, fiber, photodiode, and TIA are omitted for now: the DAC's
-// real voltage outputs connect directly to the VGA/CTLE bypass inputs.
+// Optical interfaces carry power in watts. The optical blocks are clockless;
+// their default parameters reproduce the original electrical-loop amplitudes.
 module optical_link #(
     parameter int unsigned B_DAC = 7,
     parameter int unsigned B_ADC = 7,
@@ -13,6 +13,15 @@ module optical_link #(
     parameter real V_FS_DIFF = 4.0,
     parameter real V_CM = 1.0,
     parameter real ADC_FS_DIFF = 4.0,
+    parameter real OPTICAL_P_BIAS = 1.0e-3,
+    parameter real OPTICAL_K_W_PER_V = 0.25e-3,
+    parameter real LASER_POWER = 2.0e-3,
+    parameter real FIBER_LOSS_DB = 0.0,
+    parameter real PD_RESPONSIVITY = 0.8,
+    parameter real PD_I_DARK = 0.0,
+    parameter real TIA_Z_T = 5.0e3,
+    parameter real TIA_I_BIAS = 0.8e-3,
+    parameter real TIA_V_CM = 1.0,
     // Thresholds in ADC/DSP code units. Defaults match nominal +/-21, +/-63.
     parameter int RX_THRESH_LOW = -42,
     parameter int RX_THRESH_MID = 0,
@@ -44,6 +53,8 @@ module optical_link #(
     wire [63:0] serializer_data [B_DAC-1:0];
     wire [B_DAC-1:0] lane_parallel_clocks;
     wire real afe_p, afe_n;
+    wire real p_opt_tx, p_opt_rx, i_pd_out;
+    wire real tia_p, tia_n;
     wire signed [B_DSP-1:0] rx_dsp_data [63:0];
     wire signed [2:0] rx_symbols [63:0];
     wire [127:0] demapped_bits;
@@ -90,8 +101,25 @@ module optical_link #(
         .serializer_in(serial_data_out), .v_p(v_p), .v_n(v_n)
     );
 
+    optical_device #(.P_BIAS(OPTICAL_P_BIAS), .K_W_PER_V(OPTICAL_K_W_PER_V),
+                     .P_LASER(LASER_POWER)) modulator (
+        .v_p(v_p), .v_n(v_n), .p_opt_out(p_opt_tx)
+    );
+
+    optical_fiber #(.LOSS_DB(FIBER_LOSS_DB)) channel (
+        .p_opt_in(p_opt_tx), .p_opt_out(p_opt_rx)
+    );
+
+    photodiode #(.RESPONSIVITY(PD_RESPONSIVITY), .I_DARK(PD_I_DARK)) pd (
+        .p_opt_in(p_opt_rx), .i_pd_out(i_pd_out)
+    );
+
+    tia #(.Z_T(TIA_Z_T), .I_BIAS(TIA_I_BIAS), .V_CM(TIA_V_CM)) tia_stage (
+        .i_pd_in(i_pd_out), .v_p(tia_p), .v_n(tia_n)
+    );
+
     vga_ctle afe (
-        .v_p_in(v_p), .v_n_in(v_n), .v_p_out(afe_p), .v_n_out(afe_n)
+        .v_p_in(tia_p), .v_n_in(tia_n), .v_p_out(afe_p), .v_n_out(afe_n)
     );
 
     adc #(.B_ADC(B_ADC), .V_FS_DIFF(ADC_FS_DIFF)) adc_converter (

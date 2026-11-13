@@ -5,6 +5,10 @@ transmit/symbol_mapper.sv
 transmit/tx_dsp.sv
 transmit/serializer.sv
 transmit/dac_driver.sv
+transmit/optical_device.sv
+fiber.sv
+receive/photodiode.sv
+receive/tia.sv
 receive/vga_ctle.sv
 receive/adc.sv
 receive/rx_dsp.sv
