@@ -1,12 +1,13 @@
 `timescale 1ps / 1fs
 
-module tb_electrical_link;
+module tb_optical_link;
     localparam int MEASURE_WORDS = 10000; // 128 bits per recovered word
 
     logic clk_half_rate = 0;
     logic clk_sample = 0;
     logic rst = 1;
     logic check_en = 0;
+    logic check_clear_counts = 0;
     real fir_taps [2:0];
     wire clk_parallel, adc_valid, recovered_valid;
     real v_p, v_n;
@@ -31,12 +32,14 @@ module tb_electrical_link;
         // Allow the pipeline to fill; configured impairments remain active.
         repeat (20) @(posedge recovered_valid);
         #1 check_en = 1;
-        @(posedge clk_sample);
-        #1;
-        if (checker_ready !== 1'b1)
-            $fatal(1, "PRBS checker did not acquire a reference");
+        // Acquisition may retry under impairments; the watchdog bounds waiting.
+        wait (checker_ready === 1'b1);
+        @(negedge clk_sample);
+        check_clear_counts = 1;
+        @(negedge clk_sample);
+        check_clear_counts = 0;
 
-        // The acquisition word is excluded by the existing checker.
+        // Candidate/validation words and counter-clear edges are excluded.
         // Count only valid recovered words, including words containing errors.
         repeat (MEASURE_WORDS) begin
             @(posedge clk_sample);
@@ -47,6 +50,8 @@ module tb_electrical_link;
         end
 
         ber = real'(error_count) / real'(bit_count);
+        if (bit_count != 128*MEASURE_WORDS)
+            $fatal(1, "Unexpected compared-bit count: %0d", bit_count);
         $display("Compared bits: %0d", bit_count);
         $display("Bit errors:    %0d", error_count);
         $display("BER:           %.12g", ber);

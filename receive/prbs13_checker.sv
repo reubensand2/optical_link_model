@@ -1,10 +1,15 @@
 // Check one word containing 128 CONSECUTIVE PRBS bits, bit 0 earliest.
 // Same serial recurrence as the TX: b[n+13]=b[n+12]^b[n+2]^b[n+1]^b[n].
-// en starts/stops a measurement; valid_in marks a new word within that run.
-module prbs13_checker_128b (
+// Acquire from received bits, validate, then run an independent reference.
+module prbs13_checker_128b #(
+    // Includes the candidate word (115 checked bits) and subsequent full words.
+    // All validation bits must match. The word establishing lock is not counted.
+    parameter int unsigned ACQUIRE_WORDS = 3 // Must be >= 1
+) (
     input  logic clk,
     input  logic rst_n,
     input  logic en,
+    input  logic clear_counts, // Synchronous; preserves phase and acquisition.
     input  logic valid_in, // Hold state/counts between complete received words.
     input  logic [127:0] data_in,
     output logic ready,
@@ -16,12 +21,18 @@ module prbs13_checker_128b (
     logic [12:0] expected_state, expected_next;
     logic [127:0] errors_next;
     integer word_errors;
+    integer unsigned verified_words;
+
+    initial begin
+        if (ACQUIRE_WORDS < 1)
+            $fatal(1, "ACQUIRE_WORDS must be >= 1");
+    end
 
     always_comb begin
         logic [12:0] s;
-        // 1. First word: its first 13 bits establish the unknown sequence phase.
-        //    Later words: use only our independent reference state.
-        if (!ready) s = data_in[12:0];
+        // SEEK: first 13 bits propose a phase; the remaining 115 validate it.
+        // VERIFY/LOCKED: advance only the candidate/independent reference.
+        if (!ready && verified_words == 0) s = data_in[12:0];
         else        s = expected_state;
         errors_next = '0;
         word_errors = 0;
@@ -43,6 +54,7 @@ module prbs13_checker_128b (
             bit_errors <= '0;
             error_count <= '0;
             bit_count <= '0;
+            verified_words <= 0;
         end else if (!en) begin
             // Disabling starts a fresh measurement and reacquisition.
             expected_state <= '0;
@@ -51,23 +63,41 @@ module prbs13_checker_128b (
             bit_errors <= '0;
             error_count <= '0;
             bit_count <= '0;
-        end else if (!valid_in) begin
-            // No word this cycle. Keep phase, counters, and last check result.
-        end else if (!ready) begin
-            // The acquisition word is excluded from BER counts. It must be
-            // clean: acquisition learns phase, rather than proving PRBS lock.
-            if (!$isunknown(data_in) && data_in[12:0] != 13'b0) begin
-                expected_state <= expected_next;
-                ready <= 1'b1;
-            end
-            global_error <= $isunknown(data_in) || data_in[12:0] == 13'b0;
+            verified_words <= 0;
         end else begin
-            // 3. Count mismatches. Received errors never alter the reference.
-            expected_state <= expected_next;
-            bit_errors <= errors_next;
-            global_error <= |errors_next;
-            error_count <= error_count + word_errors;
-            bit_count <= bit_count + 64'd128;
+            if (clear_counts) begin
+                error_count <= '0;
+                bit_count <= '0;
+                global_error <= 1'b0;
+                bit_errors <= '0;
+            end
+            if (valid_in) begin
+                if (!ready) begin
+                    // No BER counts or error results until lock. A failed
+                    // candidate is discarded; try a fresh seed next valid word.
+                    if (!$isunknown(data_in) && data_in[12:0] != 13'b0 &&
+                        word_errors == 0) begin
+                        expected_state <= expected_next;
+                        if (verified_words == ACQUIRE_WORDS-1) begin
+                            ready <= 1'b1;
+                        end else begin
+                            verified_words <= verified_words + 1;
+                        end
+                    end else begin
+                        verified_words <= 0;
+                    end
+                end else begin
+                    // Never reseed on measurement errors. Even on a counter
+                    // clear, consume the word so sequence phase is preserved.
+                    expected_state <= expected_next;
+                    if (!clear_counts) begin
+                        bit_errors <= errors_next;
+                        global_error <= |errors_next;
+                        error_count <= error_count + word_errors;
+                        bit_count <= bit_count + 64'd128;
+                    end
+                end
+            end
         end
     end
 endmodule

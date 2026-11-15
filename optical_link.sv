@@ -25,12 +25,14 @@ module optical_link #(
     // Thresholds in ADC/DSP code units. Defaults match nominal +/-21, +/-63.
     parameter int RX_THRESH_LOW = -42,
     parameter int RX_THRESH_MID = 0,
-    parameter int RX_THRESH_HIGH = 42
+    parameter int RX_THRESH_HIGH = 42,
+    parameter int unsigned CHECK_ACQUIRE_WORDS = 3
 ) (
     input  logic clk_half_rate,       // 26.5625 GHz for 53.125 GS/s
     input  logic clk_sample,          // 53.125 GHz; sample halfway between DAC updates
     input  logic rst,                 // Active low
     input  logic check_en,            // Enable after the full pipeline fills
+    input  logic check_clear_counts,  // Clear BER results without losing phase
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
@@ -151,8 +153,9 @@ module optical_link #(
         .fifo_full(), .fifo_empty()
     );
 
-    prbs13_checker_128b prbs_check (
+    prbs13_checker_128b #(.ACQUIRE_WORDS(CHECK_ACQUIRE_WORDS)) prbs_check (
         .clk(clk_sample), .rst_n(rst), .en(check_en),
+        .clear_counts(check_clear_counts),
         .valid_in(recovered_valid), .data_in(recovered_bits),
         .ready(checker_ready), .global_error(global_error),
         .bit_errors(bit_errors), .error_count(error_count), .bit_count(bit_count)

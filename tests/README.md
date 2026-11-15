@@ -16,8 +16,8 @@ list are retained, but the test now exercises the optical blocks too.
 From `C:\Users\reubs\research\optical_link_model` in PowerShell:
 
 ```bash
-iverilog -g2012 -s tb_optical_link -o electrical_link.vvp -f optical_link.f
-vvp electrical_link.vvp
+iverilog -g2012 -s tb_optical_link -o optical_link.vvp -f optical_link.f
+vvp optical_link.vvp
 ```
 
 Icarus and vvp run locally from `C:\iverilog\bin`, currently on PATH. The installed
@@ -25,7 +25,7 @@ Icarus version prints constant-select sensitivity notices but runs successfully.
 For Xcelium (not yet verified on the server):
 
 ```text
-xrun -64bit -sv -f optical_link.f -top tb_optical_link -R
+xrun -f optical_link.f
 ```
 
 The bench supplies clocks, reset, configuration, and controlled disturbances.
@@ -47,13 +47,52 @@ All link blocks are instantiated inside `optical_link`.
   parallel DSP to operate at the sampling frequency.
 - `check_en`: keep low through startup. Low on a sampling edge clears the checker
   measurement and requires phase reacquisition.
+- `check_clear_counts`: synchronous clear of counters and last error results,
+  without losing phase or acquisition progress. If asserted on a valid-word edge,
+  that word advances the reference but is excluded from measurement.
 
-Sample 0 and recovered bit 0 are earliest in time. The checker's first enabled
-valid word must be clean; it initializes phase and is excluded from counts.
-Subsequent checks use an independent LFSR. `checker_ready` means phase acquired,
-not independently proven lock. `global_error` and `bit_errors` hold the result
-for the latest checked word. BER is the real-valued ratio of `error_count` to
-`bit_count` when the denominator is nonzero.
+Sample 0 and recovered bit 0 are earliest in time. Acquisition uses the first 13
+bits of a candidate word as a nonzero PRBS state, then validates the remaining
+115 bits and subsequent words against an independent LFSR. All validation bits
+must match; unknown bits or a mismatch discard the candidate, and acquisition
+retries on the next valid word. Invalid cycles do not advance state.
+
+`CHECK_ACQUIRE_WORDS` (top level) / `ACQUIRE_WORDS` (checker) selects the number
+of consecutive matching words, including the candidate word; minimum 1, default
+3. The default validates 371 bits after the seed. `checker_ready` asserts after
+the final validation word. All acquisition words are excluded from BER; counting
+starts with the next valid word. Lock is validated agreement, not a guarantee
+against false acquisition under arbitrary corruption.
+
+Once locked, received errors never modify the reference or trigger automatic
+reacquisition. A bit slip requires explicitly lowering `check_en` or resetting;
+`checker_ready` remains asserted until then. `global_error` and `bit_errors` hold
+the latest measured word's result. Unknown measured bits count individually as
+errors. BER is `error_count / bit_count` when the denominator is nonzero.
+
+The link bench waits for validated lock, clears counters, and measures 10,000
+words (1,280,000 bits). The watchdog also bounds acquisition time. This measures
+post-acquisition BER; startup errors are not included.
+
+## Directed checker test
+
+From the model root, run on the server with Xcelium:
+
+```text
+xrun -64bit -sv -f tests/prbs13_checker.f -top tb_prbs13_checker
+```
+
+Optional local Icarus check:
+
+```text
+iverilog -g2012 -s tb_prbs13_checker -o checker_test.vvp -f tests/prbs13_checker.f
+vvp checker_test.vvp
+```
+
+The test rejects zero/unknown data, corrupted seeds, and failed validation; checks
+retry and acquisition length; verifies exact single/burst/unknown-bit error
+counts; and exercises valid gaps, counter clears, disable, and reset. The testbench
+parameter `ACQUIRE_WORDS` can also be overridden to exercise one-word acquisition.
 
 ## Scaling
 
