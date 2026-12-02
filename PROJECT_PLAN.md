@@ -1,192 +1,381 @@
-# Adaptive PAM4 threshold calibration: proposed project plan
+# ECE 598CR — Adaptive PAM4 Level Tracking for an Optical Receiver
 
-Based on the working tree inspected on November 12, 2026. This is a proposed
-implementation sequence; no receiver or channel changes have been made.
+**Title:** Decision-Directed Adaptive Threshold Calibration for a PAM4 IMDD Optical Receiver
 
-Baseline observation on November 12: the emitted simulation ran to completion
-with 1,280,000 compared bits and zero errors (vvp exit 0). A local abnormal
-Icarus compiler exit was also observed, but the user reports that the documented
-flow runs successfully. This is not a project blocker. Xcelium/xrun on the server
-is the primary target; Icarus is an optional local compatibility check.
+**Updated:** December 2, 2026
 
-## Current model
+**Scope:** SystemVerilog real-number simulation; Xcelium/xrun is the primary simulator.
+Python is used for calculations, data analysis, and figures.
 
-The complete path is PRBS13 -> mapper -> TX DSP -> serializer -> DAC ->
-linear/clipped optical intensity transfer -> power-loss-only fiber -> photodiode
--> TIA -> unity VGA/CTLE -> ADC -> RX DSP -> slicer -> demapper -> checker.
+**Deliverables:** eight-minute presentation and a report of at most ten pages,
+including figures. This plan replaces the earlier noise/equalization study.
 
-- Nominal rate: 53.125 GBd PAM4, one ADC sample per symbol, 64 samples per group.
-- Seven-bit DAC/ADC defaults; nominal received codes -63, -21, 21, 63.
-- RX DSP sign-extends into 12-bit integer code units. Both FIR interfaces are unused.
-- Slicer thresholds are fixed at -42, 0, 42; ties choose the upper interval.
-- RX processing uses valid strobes on the sample clock. This is behavioral timing,
-  not an implementation of 53.125 GHz digital arithmetic.
-- No noise, bandwidth limitation, jitter, or operating-point drift is present.
-- The checker acquires phase from the first 13 bits of its first enabled word;
-  those seed bits must be correct. Errors elsewhere in that word do not corrupt
-  the reference, but are excluded from counts. Its ready flag does not
-  independently establish correct lock.
-- The current testbench measures 10,000 words (1,280,000 bits), whereas the README
-  records results from earlier, different test cases. Reconcile these during baseline work.
+## Story and research question
 
-## 1. Establish trustworthy measurement
+Start with the existing ideal linear optical link. Replace only its optical
+transfer with the nonlinear intensity response of a Mach-Zehnder modulator
+(MZM). Measure how the received levels change, compare three threshold rules,
+and then test their response to a small bias drift.
 
-Preserve the current ideal-link test as a regression. Target portable
-SystemVerilog suitable for xrun; local Icarus behavior is secondary.
-Add a dedicated calibration bench with a transmitted-symbol/bit reference and
-explicit latency alignment, including any word-boundary offsets. That reference
-must be confined to verification; adaptation receives only samples and decisions.
-Do not infer PRBS phase from already impaired decisions for startup BER.
+**Question:** How much detection error can threshold placement correct in a
+noiseless nonlinear optical link, and when can a decision-directed level tracker
+approach known-level midpoint thresholds without knowing the transmitter model?
 
-Log configuration, random seed, symbol index, sample, decision, four estimates,
-three thresholds, clipping counts, and interval bit/error counts. Report startup,
-steady-state, and drift-transient behavior separately. Use identical channel and
-noise realizations for receiver comparisons.
+The required impairment is the MZM's nonlinear transfer, followed by variation of
+its bias. Do not add Gaussian noise, shot noise, RIN, bandwidth limitation, ISI,
+dispersion, timing errors, or ADC mismatch. Existing ideal ADC quantization is
+retained and documented; it is not a new impairment sweep. Fiber loss remains
+zero. ADC clipping must be absent in the main experiments.
 
-Completion: ideal recovery with expected bit counts, a deliberate error counted
-correctly, and reference alignment unchanged by received errors.
+The system runs at 53.125 GBd (approximately 18.824 ps/symbol). The intended
+application is an ADC-based PAM4 IMDD optical receiver. A future 1310 nm/10 km
+application motivates further work; these experiments do not model dispersive
+propagation or establish Ethernet compliance.
 
-### Checker acquisition options discussed November 14
+## Existing foundation
 
-The existing independent-reference checker remains useful once its phase is
-correct. The missing mechanism is validated acquisition, not a different PRBS.
+The implemented path is PRBS13 -> Gray PAM4 mapping -> TX DSP/serializer -> DAC
+-> optical device -> lossless fiber -> ideal photodiode/TIA -> ADC -> RX DSP
+bypass -> slicer/demapper -> PRBS checker. ADC samples arrive in groups of 64.
 
-- Candidate acquisition: load a nonzero 13-bit candidate from received data,
-  validate against subsequent bits, and retry on failure. The remaining 115 bits
-  in that first word can supply initial evidence, followed by additional words.
-  Require an explicit validation length/error criterion before asserting lock.
-  Do not count validation-selected samples as an unbiased BER measurement.
-- Explicit seed/phase: use a known test start or synchronization marker to align
-  a local reference. Knowing the TX reset seed alone does not determine the
-  reference state at an arbitrary receiver enable time.
-- Robust preamble: use a known training sequence, optionally at a reduced symbol
-  rate. Slower signaling can reduce ISI but does not inherently remove static
-  transfer nonlinearity, clipping, or offset. Switching rates adds clock/timing
-  concerns; NRZ training alone does not initialize all four PAM4 levels.
-- Verification reference: use independently aligned TX data in the testbench to
-  measure startup errors even when the hardware-style checker is not locked.
-  Never use this reference for decision-directed threshold updates.
+Validated checker acquisition and counter clearing without losing phase are
+implemented. The recorded local ideal-link result is 1,280,000 compared bits
+with zero errors. Directed checker tests passed. Repeat the baseline in xrun
+and record its result before producing final figures; server validation has not
+been recorded in this plan.
 
-Recommended measurement architecture: retain the hardware-style checker and add
-the independent testbench scoreboard first; evaluate validated acquisition as a
-separate checker enhancement. Separate clearing BER counters from losing PRBS
-phase. During a measurement, avoid silently reseeding around error bursts; report
-loss of lock and any excluded intervals explicitly.
+Log major completed changes in `IMPLEMENTATION_CHANGES.md`. A written experiment
+or anticipated outcome below is not an implemented or measured result.
 
-## 2. Introduce controlled unequal spacing and runtime drift
+## Important feasibility check before final experiments
 
-Extend transmit/optical_device.sv with a selectable nonlinear transfer. Start with
-a normalized polynomial containing quadratic and optional cubic terms, with its
-linear setting reproducing the existing transfer. Keep SI-unit interfaces and
-existing physical output-power bounds. Confirm monotonicity over the driven
-voltage interval and avoid clipping in the core experiments.
+A nonlinear curve does not guarantee noiseless errors. If all four received
+levels remain in the correct fixed-threshold regions, fixed, oracle, and adaptive
+receivers can all have zero measured BER despite different decision margins.
+In particular, a centered quadrature MZM with matched outer levels can distort
+spacing without making the original decisions wrong.
 
-Expose a runtime operating-point control for slow bias/curvature variation;
-compile-time parameters alone cannot implement drift during a run. Separate
-these controls from the receiver. Choose initial impairments that retain four
-distinct levels and permit acquisition, then sweep toward the failure boundary.
-Reduce TX gain or increase ADC range if needed: the default outer level +63
-already reaches the positive seven-bit ADC endpoint.
+Conversely, if fixed thresholds misclassify noiseless levels, the adaptive loop
+may also initially misclassify them. Its estimates can become biased and some
+classes may receive no updates. Oracle recovery does not prove that the
+specified decision-directed initialization can recover.
 
-First characterize noiseless received centroids and adjacent spacings. Then add
-a seeded, configurable Gaussian voltage-noise source before the ADC as a
-controlled benchmark, explicitly distinguished from a physical optical-noise model.
-Record its differential RMS amplitude and ADC clipping rate.
+Before long BER runs, sweep a small number of physically stated MZM operating
+points. Calculate their four noiseless ADC levels, classify them with the linear
+thresholds, and run short adaptive capture tests from the linear-reference
+initialization. Choose one representative monotonic, distinct-level, unclipped
+case. Record gain/offset changes as well as unequal spacing: do not attribute a
+pure amplitude-scale mismatch entirely to curvature.
 
-Completion: repeatable unequal level spacing, controllable drift, and a documented
-unclipped operating range. Choose a discriminating scenario through a sweep rather
-than assuming every unequal-spacing case produces fixed-threshold errors.
+Do not silently force a result by adding noise, clipping, labeled training,
+random initialization, or undocumented gain changes. If static fixed-threshold
+BER stays zero, report the margin change. If the adaptive loop cannot capture a
+case the oracle corrects, that is a result and a limitation. Resolve this gate
+before promising a particular BER improvement in the presentation. A separate
+startup method or warm-start experiment would require an explicitly revised
+protocol; do not introduce one without identifying it.
 
-## 3. Implement decision-directed level tracking
+## 1. Ideal linear link — Explain and verify the reference
 
-Modify receive/rx_slicer.sv or add a tightly coupled estimator. Keep a fixed mode
-and separate adapt-enable/freeze controls. Initialize four ordered centroids in
-ADC/DSP code units, nominally [-63, -21, 21, 63].
+### What to do
 
-For received sample x and decided level index k:
+1. Preserve the existing ideal-link configuration and linear optical equation:
 
-    L[k] <- L[k] + mu * (x - L[k])
-    T[j] = (L[j] + L[j+1]) / 2, j = 0, 1, 2
+       Pout = P_bias + K * (v_p - v_n)
 
-Update only the selected centroid. These are conditional-mean estimates based on
-receiver decisions, not guaranteed true transmitted-level means when decisions
-are wrong. Midpoints are the chosen rule; do not claim universally optimal BER
-thresholds under unequal noise distributions or residual ISI.
+   Confirm the optical clamps are inactive for the four transmitted levels.
+2. Explain Gray mapping: increasing levels -3/-1/+1/+3 correspond to 00/01/11/10.
+3. Verify the nominal received ADC codes -63/-21/+21/+63 and midpoint thresholds
+   -42/0/+42 using the actual DAC, photodiode, TIA, and ADC scaling.
+4. Acquire checker phase, clear counters, and count 10,000 words = 1,280,000 bits.
+   Record errors, compared bits, thresholds, and any clipping.
 
-First implement a real-valued behavioral reference. Process each valid group in
-temporal order, sample 0 through 63, using temporary state so each sample sees
-the previous sample's update. Commit state once per group. Multiple nonblocking
-assignments to the same estimate inside a loop would discard earlier updates.
-Make update cadence explicit in symbols, with a counter that spans groups.
+### Results to produce
 
-Expose estimates, thresholds, class visit/update counts, and guard events. Define
-minimum spacing/order protection, unknown-input handling, reset, and empty-class
-behavior. Document the initial acquisition range and failures caused by incorrect
-decisions or unvisited classes. Confidence gating is optional after the basic loop
-works; it changes the estimator and can starve updates.
+- **Figure 1:** compact system block diagram; identify the optical transfer and
+  receiver thresholds as the locations changed in later stages.
+- Baseline numbers: four levels, three thresholds, symbol rate, bit count, errors,
+  and measured BER. These can be a small annotation rather than a separate plot.
+- For zero observed errors, quote the one-sided 95% zero-error upper limit:
 
-Completion: adaptation-off reproduces fixed decisions; noiseless estimates track
-known reachable levels; valid gaps freeze state; tests span multiple groups and
-exercise reset, ties, missing classes, and invalid inputs.
+       p_upper = 1 - 0.05^(1/N) approximately 2.996/N
 
-## 4. Complete the core class-project experiment
+  At N=1,280,000, this is approximately 2.34e-6.
 
-Sweep nonlinearity, noise, drift speed, mu, and update interval. Suggested initial
-mu sweep: 1/16, 1/64, 1/256; these are starting experiments, not validated settings.
-Compare fixed nominal thresholds, decision-directed tracking, and an offline
-oracle using transmitted labels to diagnose estimation bias. The oracle is a
-verification benchmark only.
+The confidence statement assumes independent Bernoulli errors. This noiseless,
+periodic simulation is deterministic, so label the limit as the conventional
+statistical interpretation under that assumption, not proof of physical-link BER
+or a new random trial for every repeated PRBS bit.
 
-Define convergence before the sweep: all centroid errors within a stated ADC-code
-tolerance for a stated sustained interval. Measure it in symbols and elapsed time.
-Report centroid/threshold tracking RMSE against an independently calculated
-noiseless reference, maximum transient error, sliding-window BER, and total counts.
-Use enough observations to resolve the BER differences; zero observed errors
-should be reported with the tested bit count, not as a proven zero BER.
+### Expected finding and completion gate
 
-Then compare fixed-point estimates with the real reference: fractional width,
-mu = 2^-K shift updates, rounding, saturation, and update decimation. Avoid integer
-updates that stall when small corrections truncate to zero. Report arithmetic and
-state requirements per symbol/group and state the proposed parallel schedule;
-behavioral loops do not establish hardware area, timing, or power.
+The ideal reference should reproduce zero measured errors. If it does not,
+resolve measurement/scaling issues before adding the MZM. This stage establishes
+the reference; it is not evidence of a realistic noiseless optical device.
 
-Completion: repeatable plots of received distributions, centroid/threshold traces,
-BER versus impairment, convergence versus mu, and tracking versus update rate,
-plus a concise resource estimate. This is the minimum complete project.
+## 2. Static MZM transfer — Characterize the impairment
 
-## 5. Add bandwidth limitation and fixed equalization
+### Model and parameters
 
-Only after the core experiment, add a controlled channel/AFE memory model. Begin
-with a documented causal sampled impulse response for algorithm verification;
-use an oversampled real-number low-pass stage before the ADC if claiming a
-particular analog bandwidth. Preserve sampling phase and characterize the
-resulting symbol-spaced impulse response.
+Use the lecture's ideal intensity transfer with explicit voltage conventions:
 
-Implement a three-tap symbol-spaced fixed FFE in receive/rx_dsp.sv, with independent
-RX coefficients rather than sharing TX fir_taps. Keep prior samples across
-64-sample boundaries, and specify scaling, rounding, saturation, and latency.
-Derive fixed coefficients from the configured channel offline; identify them as
-fixed channel-informed coefficients, not background adaptation.
+    Pout = eta * P_laser/2 * [1 + cos(pi * (V_bias + V_diff)/Vpi)]
+    V_diff = v_p - v_n
 
-Compare four modes under the same impairments: fixed thresholds/no EQ; tracking/no
-EQ; fixed thresholds/FFE; tracking/FFE. Include identity-channel and group-boundary
-checks. Measure residual ISI, noise enhancement, BER, and added arithmetic/storage.
+Vpi is the differential voltage change producing a pi change in arm phase
+difference. V_bias is an effective differential phase-bias voltage, separate
+from the DAC common-mode voltage. Choose the quadrature branch/drive polarity
+that preserves increasing PAM4 order. For this ideal push-pull model the
+per-arm excursions are +/-V_diff/2; do not multiply the differential drive by
+two again. Keep eta=1 and fiber loss zero.
 
-## 6. Optional research extensions
+Use Vpi=6.5 V as an initial illustrative silicon-MZM value, based on the
+lecture's typical 6–7 V range. Set V_bias once for this static stage. Quadrature
+is the initial characterization point; inspect a small declared neighborhood
+if needed for the feasibility gate. A nonzero constant bias is an operating
+point, not drift. It becomes drift only when varied during the run.
 
-Choose a DFE or adaptive FFE only if the fixed-FFE comparison is complete. A DFE
-needs correctly scaled reconstructed amplitudes, decision history across groups,
-and error-propagation measurements. Adaptive FFE work needs an explicit error
-target in output code units, gain/scale control, and a staged schedule for jointly
-adapting taps and centroids. Test each loop independently before enabling both.
-Physical modulator transfer, optical noise, ADC mismatch, and implementation-level
-parallelism can follow according to the broader research question.
+The old exploratory kappa settings and -20/0/+20 thresholds are not adopted:
+changing to Vpi requires recalculating levels and headroom. Preserve the original
+linear reference. Initially keep its DAC/receiver settings; if the MZM clips,
+choose a documented common gain/range or drive configuration and rerun the
+linear reference too. Retain its resulting thresholds as the fixed comparison.
+Do not compare mismatched scales without explaining the mismatch.
 
-## First implementation increment
+### What to do
 
-Finish measurement alignment and the repeatable baseline; add a static nonlinear
-transfer; then integrate real-valued centroid tracking. Demonstrate fixed versus
-adaptive behavior without ISI before adding noise/drift sweeps or equalization.
+1. Implement the MZM as a small separate module and preserve the linear device.
+2. Compute Pout for the four electrical levels, then propagate through the ideal
+   photodiode, fixed TIA DC subtraction/gain, and actual ADC quantizer.
+3. Verify calculated values against steady-state simulation samples. No noise
+   means each symbol class should have a single code for a fixed operating point.
+4. Record level means, adjacent spacings, midpoint thresholds, gain/offset
+   changes, and ADC headroom. Verify monotonic order and distinct ADC codes.
+5. Complete the feasibility check above before selecting the main static case.
 
-Reference for later LMS equalizer work and decision-directed error formation:
-https://www.mathworks.com/help/comm/ug/adaptive-equalizers.html
+### Results to produce
+
+- **Figure 2, panel A:** linear and MZM transfer curves; x = differential drive
+  voltage (V), y = optical power (mW); mark the four electrical input levels.
+- **Figure 2, panel B:** the four true received ADC levels, frozen linear
+  thresholds, and oracle midpoint thresholds, clearly distinguished. Use stems
+  or level markers; do not imply a noisy distribution or analog eye diagram.
+- Numbers: Vpi, V_bias, drive swing, optical power, four ADC levels, three
+  spacings, three true midpoint thresholds, and minimum fixed decision margin.
+
+Define signed decision margin for each true class as distance to its applicable
+lower/upper decision boundaries, taking the smaller distance for an inner class.
+Outer classes have one decision boundary. Negative margin means misclassification;
+zero means the exact tie rule must be inspected. Report margin in ADC LSB.
+
+### Expected finding and completion gate
+
+The transfer curve should explain the changed spacing and threshold locations.
+The linear thresholds may or may not produce errors; do not predict a BER number
+until the operating point is verified. BER is not a separate required output of
+this stage because it depends on the chosen threshold rule. If shown here, label
+it specifically as frozen-linear-threshold BER; the complete comparison follows.
+
+## 3. Static correction — Fixed versus oracle versus adaptive
+
+### Three receivers on the same samples
+
+- **Frozen linear reference:** use the thresholds established in stage 1, with
+  no recalibration after inserting the MZM. State their numeric values.
+- **Oracle midpoint:** use the true four received ADC levels L_k* at the selected
+  MZM operating point, with T_j* = (L_j* + L_(j+1)*)/2. Derive these analytically
+  or from a separate noiseless characterization run; freeze them for this stage.
+- **Adaptive:** initialize the four estimates from stage 1, then update only the
+  class selected by the current receiver decision:
+
+       Lhat_k <- Lhat_k + mu * (x - Lhat_k)   for decided class k only
+       That_j = (Lhat_j + Lhat_(j+1)) / 2
+
+The oracle has system knowledge; adaptation receives only samples and its own
+decisions. Do not use transmitted labels, true levels, or oracle thresholds in
+its update. Compare against an oracle midpoint benchmark, not an 'optimal'
+threshold search: with four distinct noiseless codes, many thresholds give zero
+BER and an empirical BER minimizer is not unique. Midpoints are a reproducible,
+maximum-symmetric-margin choice between adjacent codes.
+
+First implement real-valued estimates in ADC-code units. Process valid groups
+chronologically, sample 0 through 63, with temporary state; each decision uses
+thresholds before that sample's update. Preserve state across groups and hold it
+on invalid cycles. Unknown inputs skip estimator updates and remain invalid
+receiver decisions. Keep unvisited estimates unchanged. Reject/count updates
+that would violate ordered estimates with 1 LSB minimum adjacent spacing; do not
+sort estimates and relabel classes.
+
+### Procedure and compact test set
+
+1. Use one shared ADC sample stream feeding the three receiver/checker branches.
+   Keep receiver latency and BER windows identical; do not build a full scoreboard.
+2. Establish clean checker phase under the linear reference, then switch to the
+   selected MZM condition at a documented 64-symbol boundary. This transition is
+   an experiment control, not a physical model of transmitter startup.
+3. Preserve PRBS phase, initialize the adaptive loop from the linear levels,
+   and start a common transient window at the first full affected recovered word.
+4. Start with mu=1/64. Run only mu=1/16 and 1/256 as a small convergence comparison.
+   Select one primary setting; there is no noise-induced misadjustment study.
+5. Allow 65,536 settling symbols initially, then measure the same 640,000-symbol
+   steady-state window for all receivers. Keep adaptation enabled. Report failure
+   to converge within the budget rather than moving the window per receiver.
+6. Log per-class visit counts to distinguish correct tracking from class starvation.
+
+### Results to produce
+
+- **Figure 3:** four estimated levels versus symbol index, with true levels as
+  dashed references, or three threshold trajectories if clearer. Include an
+  aligned threshold-error panel. Use one primary mu; keep alternative settings
+  in a compact report inset or backup material.
+- **Numeric comparison:** for all three receivers report transient errors/bits,
+  steady-state errors/bits and BER, final three thresholds, minimum decision
+  margin, convergence time, and any guard/starvation events. Avoid a separate
+  large BER plot: three numbers or a small summary are sufficient.
+- Threshold RMSE = sqrt(mean_j[(That_j - T_j*)^2]) in LSB. Also report maximum
+  absolute threshold error. Do not equate the internal residual x-Lhat_decided
+  with true estimation accuracy.
+- Define convergence as threshold RMSE below 0.05 times the minimum true level
+  spacing for four consecutive 64-symbol groups. Fix this criterion before runs;
+  report the first qualifying time in symbols and ns, or 'not converged'.
+
+### Expected findings and interpretation
+
+Oracle BER should be zero when all four noiseless ADC levels are distinct and
+ordered; failure requires debugging the model, rounding/ties, or alignment.
+Frozen-threshold BER is determined by which levels cross its decision boundaries.
+Predict it from the actual transmitted class frequencies and Gray-label Hamming
+distances, then verify using the checker. Do not assume perfectly uniform PRBS
+class counts over a finite window.
+
+Adaptive correction may reach zero steady-state BER if it captures all classes.
+Larger mu should shorten correctly classified level-estimation transients; no
+noise-driven steady-state error floor is expected. Wrong decisions may instead
+lead to biased equilibria and unvisited classes. Report these outcomes rather
+than promising oracle-level recovery from every linear-reference initialization.
+BER can reach zero before thresholds reach the oracle midpoints, which is why
+threshold error and decision margin are required alongside BER.
+
+## 4. Small bias drift — Background tracking
+
+### Main comparison and procedure
+
+Use one slow bias ramp, with endpoint holds, and the selected mu. Start from the
+verified static operating point and converged adaptive estimates. The initial
+ramp duration is 65,536 symbols (approximately 1.234 microseconds); choose a small
+endpoint shift using the characterization calculations so codes remain distinct,
+monotonic, and unclipped. Record the shift in volts and equivalent phase radians.
+This is an accelerated controlled drift profile, not a measured thermal dynamic.
+
+The default fixed comparator is the stage-3 oracle threshold set, now frozen at
+its initial value. This isolates failure to track from initial calibration error.
+The other two receivers are current-bias oracle midpoints and continuously
+adaptive thresholds. Keep exactly three primary curves. Decide before running
+whether to retain the frozen linear thresholds instead; label the choice
+explicitly and use the same choice in plots/report. A fourth fixed curve is not
+required. If the adaptive static case failed to converge, resolve or report that
+limitation before claiming a successfully initialized drift experiment.
+
+Update the runtime oracle from the known bias and noiseless ADC conversion, not
+from adaptive estimates. Quantization may make true means/thresholds move in
+steps. Preserve checker phase and include the entire drift transient. Do not
+reset or reacquire around errors. Use common fixed measurement windows.
+
+### Results to produce
+
+- **Figure 4:** aligned panels of bias versus time, adaptive/oracle thresholds
+  versus time, and maximum or RMS threshold error. Overlay frozen thresholds.
+  Mark ramp start/end. Use ADC LSB for threshold/error axes.
+- Numeric pre-ramp/during-ramp/post-ramp errors and bits for the three receivers,
+  drift threshold RMSE, peak threshold error, minimum decision margin, and
+  post-ramp recovery time using the same convergence criterion.
+- Windowed BER is optional and only included if it adds information. A noiseless
+  trace may be entirely zero; avoid spending a figure on empty BER curves.
+
+### Expected findings
+
+The oracle follows the known operating point without estimation lag. The adaptive
+loop should exhibit finite tracking lag if it remains correctly classified; the
+frozen receiver loses margin as levels move and may eventually make errors.
+A small drift need not cause errors in any mode. If all BER values are zero,
+quantify lag and margin instead of exaggerating a performance improvement.
+
+## Minimal validation and logging
+
+Before final runs: preserve ideal regression; verify Vpi and push-pull conventions,
+transfer monotonicity, SI units, ADC rounding/headroom, oracle calculations,
+threshold ties, adaptive selected-class updates, invalid-cycle hold, reset/freeze,
+group ordering, and exact injected-error counts. Target portable SV for xrun.
+
+Keep one run manifest with commit/branch, simulator/version, all physical
+parameters, four reference levels, threshold rules, mu, PRBS seed, and window
+boundaries. Log one compact record per 64-symbol group: symbol/time index, bias,
+true/estimated levels and thresholds, per-class visits, guard/clipping events,
+and per-mode error/bit increments. No random seeds/noise metadata are needed.
+Use a bounded sample capture to verify static levels. Actual clipping is detected
+at the ADC conversion; endpoint-code occupancy alone does not prove clipping.
+
+Checker acquisition/validation words are excluded. During measurement its
+reference runs independently even through errors. Clear counters without resetting
+phase; pipeline-align clears/windows with received data. Separate transient and
+steady-state counts and disclose the clean acquisition protocol. Neither PRBS
+lock nor ADC clipping is silently repaired to improve results.
+
+## Branches and implementation order
+
+Use cumulative experiment branches with named result commits, not a copy of the
+entire code for each receiver. Proposed stages:
+
+1. Preserve/tag the verified ideal linear baseline; save current documentation
+   changes before branching. Do not discard the working tree.
+2. `experiment/mzm-static`: separate Vpi-based MZM module, characterization bench,
+   logging, and oracle calculation. Deliver Figures 1/2 and finish feasibility gate.
+3. `experiment/level-tracking`: extend the static branch with fixed/oracle/adaptive
+   comparisons. Deliver Figure 3 and the three-receiver numeric results.
+4. `experiment/bias-tracking`: extend with the one drift experiment. Deliver
+   Figure 4 and pre/during/post results.
+
+Share a small receiver interface and common samples. Use modules/experiment
+benches to keep the design readable; do not scatter experiment-specific conditions
+through the optical link. Every result records its exact commit and parameters.
+
+## Presentation and report budget
+
+Aim for four main figures, not a broad sweep collection:
+
+- Figure 1: ideal-link architecture and reference numbers.
+- Figure 2: transfer curves and static received levels/thresholds.
+- Figure 3: static adaptive convergence plus compact three-mode results.
+- Figure 4: bias drift, tracking error, and compact drift results.
+
+Suggested eight-minute allocation: introduction/ideal link 1 minute; nonlinear
+problem 1.5 minutes; oracle benchmark 1 minute; adaptive algorithm/convergence
+2 minutes; drift 1.5 minutes; findings/limitations 1 minute. Rehearse to fit.
+
+Target 8–9 report pages, leaving margin under the ten-page limit: introduction/
+problem 1 page; system/MZM characterization 2 pages; correction algorithms
+1–1.5 pages; static results 1.5–2 pages; drift results 1 page; conclusions and
+references about 1 page. These allocations include the four figures.
+
+Conclude with measured answers: fixed-reference error or margin loss, oracle
+recovery, adaptive capture/convergence, and drift lag. State limitations clearly:
+noise-free memoryless channel, ideal timing, finite ADC quantization, real-valued
+estimates, clean checker acquisition, and no demonstrated reach/compliance.
+Future work can add acquisition assistance, physical noise, complex-envelope
+propagation, finite bandwidth/equalization, and fixed-point implementation.
+
+## References and evidence discipline
+
+Use `papers/lecture9_ee721_mzm_tx.pdf`, especially slides 3–4 and 8, for the MZM
+transfer, push-pull convention, and illustrative silicon Vpi range. The lecture
+values are context, not a measured device specification for this link.
+
+Consult the existing `PhotonicsModels` component code for assumptions and future
+correlation work. Its generic field-scaling modulator is not a physical MZM
+transfer, and its IMDD square-root receiver is not the ADC path studied here.
+No noise or fiber implementation is ported in this scope.
+
+All plots need axis names/units, receiver labels, operating point, mu where
+applicable, and the measured window. Caption anticipated findings as questions
+until results exist. Keep the recorded ideal result separate from future MZM,
+oracle, adaptive, and drift outcomes.
