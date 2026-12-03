@@ -9,10 +9,9 @@ module tb_ideal_characterization #(
     localparam real ADC_LSB = 4.0 / 128.0;
 
     function automatic integer adc_round(input real code);
-        if (code >= 63.0) adc_round = 63;
+        if (code >= 63.0)       adc_round = 63;
         else if (code <= -64.0) adc_round = -64;
-        else if (code >= 0.0) adc_round = $rtoi(code + 0.5);
-        else adc_round = $rtoi(code - 0.5);
+        else                    adc_round = int'(code);
     endfunction
 
     // Original optical/PD/TIA scaling is unity at Z_T=5 kohm. Include ADC rounding
