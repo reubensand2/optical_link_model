@@ -1,9 +1,9 @@
 module rx_slicer #(
     parameter int unsigned N_SYMBOLS = 64,
     parameter int unsigned B_DSP = 12,
-    parameter int THRESH_LOW = -42,
-    parameter int THRESH_MID = 0,
-    parameter int THRESH_HIGH = 42
+    parameter real THRESH_LOW = -42.0,
+    parameter real THRESH_MID = 0.0,
+    parameter real THRESH_HIGH = 42.0
 ) (
     input logic     clk,
     input logic     rst,
@@ -15,7 +15,8 @@ module rx_slicer #(
 
     // Thresholds are in DSP/ADC code units. Decisions are normalized signed
     // PAM4 amplitudes, not reconstructed seven-bit DAC codes. Exact threshold
-    // ties select the upper level. Defaults assume -63/-21/+21/+63 input levels.
+    // ties select the upper level. Real thresholds allow half-code midpoints.
+    // Defaults assume -63/-21/+21/+63 input levels.
     always_ff @(posedge clk or negedge rst) begin
         if (!rst) begin
             valid_out <= 1'b0;

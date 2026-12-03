@@ -75,19 +75,36 @@ before promising a particular BER improvement in the presentation. A separate
 startup method or warm-start experiment would require an explicitly revised
 protocol; do not introduce one without identifying it.
 
+### Feasibility result (Python mock, December 2)
+
+The initial noiseless sweep found working fixed/oracle/adaptive comparisons, so
+noise is not required to proceed with a calibration/tracking demonstration.
+A valid Vpi=6 V, 2 kohm TIA example changed linear codes [-25,-8,8,25] to MZM
+codes [-44,-17,17,44]. Fixed thresholds [-16.5,0,16.5] gave 8194 errors in
+32768 steady-state bits; oracle/adaptive gave zero, with 12 adaptive transient
+errors. This includes a gain change as well as curvature. A matched-outer-span
+control had zero errors in all modes, and a compressed case failed adaptive
+capture. Slow drift also tracked without noise after nominal convergence.
+See `results/feasibility/summary.json` and `IMPLEMENTATION_CHANGES.md` for counts,
+parameters, and limitations. Reproduce the selected case in SV before treating
+it as a project result; the mock does not validate pipeline/checker timing.
+
 ## 1. Ideal linear link — Explain and verify the reference
 
 ### What to do
 
-1. Preserve the existing ideal-link configuration and linear optical equation:
+1. Preserve the original 5 kohm ideal link as a regression. For the stage-1
+   comparison reference, use the agreed 2 kohm TIA in the new characterization
+   bench and retain the linear optical equation:
 
        Pout = P_bias + K * (v_p - v_n)
 
    Confirm the optical clamps are inactive for the four transmitted levels.
 2. Explain Gray mapping: increasing levels -3/-1/+1/+3 correspond to 00/01/11/10.
-3. Verify the nominal received ADC codes -63/-21/+21/+63 and midpoint thresholds
-   -42/0/+42 using the actual DAC, photodiode, TIA, and ADC scaling.
-4. Acquire checker phase, clear counters, and count 10,000 words = 1,280,000 bits.
+3. Verify the 2 kohm received ADC codes -25/-8/+8/+25 and midpoint thresholds
+   -16.5/0/+16.5 using the actual DAC, photodiode, TIA, and ADC scaling. The old
+   5 kohm regression retains -63/-21/+21/+63 and -42/0/+42.
+4. Acquire checker phase, clear counters, and count 1,000,000 words = 128,000,000 bits.
    Record errors, compared bits, thresholds, and any clipping.
 
 ### Results to produce
@@ -100,7 +117,15 @@ protocol; do not introduce one without identifying it.
 
        p_upper = 1 - 0.05^(1/N) approximately 2.996/N
 
-  At N=1,280,000, this is approximately 2.34e-6.
+  At N=128,000,000, this is approximately 2.34e-8.
+
+Run `xrun -64bit -sv -f tests/ideal_characterization.f -top tb_ideal_characterization
++MEASURE_WORDS=1000000` from the model root (on one command line). Save the stage-1
+JSON/CSVs and plot in `results/ideal_smoke_2k`; version the code/results with git
+commits, without per-run source snapshots or metadata copies. The retained local
+2 kohm check passed 128,000 bits; the long server run is pending.
+The user's earlier 128-million-bit server run used the original effective 5 kohm
+gain: changing only the TIA module default was overridden by the top level.
 
 The confidence statement assumes independent Bernoulli errors. This noiseless,
 periodic simulation is deterministic, so label the limit as the conventional

@@ -23,9 +23,9 @@ module optical_link #(
     parameter real TIA_I_BIAS = 0.8e-3,
     parameter real TIA_V_CM = 1.0,
     // Thresholds in ADC/DSP code units. Defaults match nominal +/-21, +/-63.
-    parameter int RX_THRESH_LOW = -42,
-    parameter int RX_THRESH_MID = 0,
-    parameter int RX_THRESH_HIGH = 42,
+    parameter real RX_THRESH_LOW = -42.0,
+    parameter real RX_THRESH_MID = 0.0,
+    parameter real RX_THRESH_HIGH = 42.0,
     parameter int unsigned CHECK_ACQUIRE_WORDS = 3
 ) (
     input  logic clk_half_rate,       // 26.5625 GHz for 53.125 GS/s

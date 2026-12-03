@@ -31,6 +31,70 @@ xrun -f optical_link.f
 The bench supplies clocks, reset, configuration, and controlled disturbances.
 All link blocks are instantiated inside `optical_link`.
 
+## Save the stage-1 ideal baseline (2 kohm)
+
+Use the separate `tb_ideal_characterization` bench for the agreed 2 kohm setup.
+It explicitly sets the **top-level** `TIA_Z_T`, derives the linear midpoint
+thresholds including ADC quantization, and verifies the measured levels against
+the calculation. Changing only `receive/tia.sv`'s default does not change the
+link: `optical_link` passes its own `TIA_Z_T` into that instance.
+
+Expected at 2 kohm: ADC levels -25/-8/+8/+25, thresholds -16.5/0/+16.5,
+ADC differential input extrema +/-0.7875 V, and minimum decision margin 8 LSB.
+The original `tb_optical_link` / top-level defaults remain 5 kohm and -42/0/+42.
+Threshold parameters are now real-valued so half-code midpoints are represented
+directly; this is behavioral simulation, not a fixed-point hardware implementation.
+
+On the xrun server, from the model root, run directly:
+
+```bash
+mkdir -p results/ideal_smoke_2k
+xrun -64bit -sv -f tests/ideal_characterization.f -top tb_ideal_characterization +MEASURE_WORDS=1000000
+```
+
+One million 128-bit words means **128,000,000 compared bits**. All stage-1 results
+go in `results/ideal_smoke_2k`, including the long server run. "Smoke" originally
+described the short local check; it is just the folder name, not another model
+or configuration. `summary.json` records the actual bit count. Rerunning replaces
+the JSON/CSVs; use git commits to retain code and results you want to preserve.
+After rerunning, regenerate the plot so it matches the new measurements.
+No wrapper, source copies, or automatic git/simulator metadata capture is used.
+
+The bench defaults to 10,000 words for a shorter run. `TEST_TIA_Z_T` is an
+elaboration parameter, not a runtime plusarg. `MEASURE_WORDS` and `RESULTS_DIR`
+are runtime plusargs. All four levels must remain distinct, with no bit errors,
+ADC overrange, or optical clamping for this ideal baseline to pass.
+
+Saved measurement files:
+
+- `summary.json`: effective TIA/optical/ADC settings, measured levels, actual
+  configured thresholds, spacings/margin, measurement bounds/counts, input
+  voltage extrema, and overrange/clamp counts. The zero-error 95% upper limit
+  assumes independent Bernoulli errors; this deterministic test does not establish
+  a physical-link BER. At 128 million bits, that conventional limit is about 2.34e-8.
+- `adc_histogram.csv`: counts for all 128 ADC codes over the measured words.
+  Occupancy is not assumed to be exactly uniform.
+- `levels.csv`: measured code/count for each level, alongside **calculated**
+  driver voltage, optical power, photocurrent, and ADC-input voltage.
+
+No waveform or per-symbol CSV is needed. Statistics are accumulated in memory
+and written at the end. The characterization bench checks that the current ADC
+group corresponds to each recovered word; this uses the existing short RX
+pipeline and must be reviewed if that pipeline changes. ADC overrange means an
+input outside representable code centers (with numerical tolerance), rather
+than merely observing an endpoint code. Startup/acquisition words are excluded.
+
+After simulation, generate the baseline plot on any machine with Python and
+Matplotlib:
+
+```text
+python tests/plot_ideal_results.py results/ideal_smoke_2k
+```
+
+This writes `ideal_levels.png`; it reads SV results without resimulating the link.
+The saved 2 kohm local check completed 128,000 bits with zero errors. The long
+xrun run remains pending; the 5 kohm characterization results are not retained.
+
 ## Timing and interface
 
 - `clk_half_rate`: nominal 26.5625 GHz, with DAC updates on both edges.
