@@ -101,3 +101,17 @@
 - Plan now distinguishes stage-3 initial calibration from stage-4 maintenance
   of a correctly established calibration; stage 4 freezes nominal MZM thresholds.
 - Documentation/static checks only; no compilation or link simulation was run.
+
+## 2026-12-04 — Frozen-threshold MZM BER protocol
+
+- User confirmed stage-2 agreement between xrun and Icarus; preserved the updated
+  linear/MZM plotting script.
+- Added `tb_mzm_frozen_ber` and file list: acquires with static oracle midpoints,
+  then switches to frozen linear thresholds while keeping checker phase intact.
+  A word-mode marker aligns counter release with the first complete test word.
+- Added optional runtime threshold inputs to the link/slicer. Existing benches
+  keep parameter thresholds and tie unused inputs off; checker/model equations
+  are unchanged. No adaptive algorithm is included yet.
+- Saves BER summary and per-level error counts; asserts agreement between the
+  checker error mask and the known noiseless-level/Gray-label prediction.
+- Same `mzm_nonlinear` branch. Static checks only; experiment run left to user.

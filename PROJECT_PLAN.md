@@ -267,6 +267,14 @@ sort estimates and relabel classes.
    to converge within the budget rather than moving the window per receiver.
 6. Log per-class visit counts to distinguish correct tracking from class starvation.
 
+The first stage-3 implementation is `tb_mzm_frozen_ber`: oracle acquisition,
+runtime switch to frozen linear thresholds, and a pipeline-aligned counter clear
+without losing checker phase. Run with `tests/mzm_frozen_ber.f` and save to
+`results/mzm_frozen_linear_2k`. It measures only the frozen receiver for now;
+the static oracle BER comparison and adaptive loop remain subsequent work. User
+confirmation of this new bench is pending; stage-2 MZM characterization has been
+confirmed to agree between xrun and Icarus.
+
 ### Results to produce
 
 - **Figure 3:** four estimated levels versus symbol index, with true levels as

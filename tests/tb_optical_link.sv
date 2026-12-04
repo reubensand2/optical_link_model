@@ -18,7 +18,8 @@ module tb_optical_link;
     wire [63:0] error_count, bit_count;
     real ber;
 
-    optical_link dut (.*);
+    optical_link dut (.rx_threshold_low(0.0), .rx_threshold_mid(0.0),
+                      .rx_threshold_high(0.0), .*);
     always #18.824 clk_half_rate = ~clk_half_rate;
     always #9.412 clk_sample = ~clk_sample;
 

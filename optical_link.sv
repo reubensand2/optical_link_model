@@ -30,13 +30,17 @@ module optical_link #(
     parameter real RX_THRESH_LOW = -42.0,
     parameter real RX_THRESH_MID = 0.0,
     parameter real RX_THRESH_HIGH = 42.0,
-    parameter int unsigned CHECK_ACQUIRE_WORDS = 3
+    parameter int unsigned CHECK_ACQUIRE_WORDS = 3,
+    parameter bit RX_USE_EXTERNAL_THRESHOLDS = 1'b0
 ) (
     input  logic clk_half_rate,       // 26.5625 GHz for 53.125 GS/s
     input  logic clk_sample,          // 53.125 GHz; sample halfway between DAC updates
     input  logic rst,                 // Active low
     input  logic check_en,            // Enable after the full pipeline fills
     input  logic check_clear_counts,  // Clear BER results without losing phase
+    input  real rx_threshold_low,     // Used only with RX_USE_EXTERNAL_THRESHOLDS
+    input  real rx_threshold_mid,
+    input  real rx_threshold_high,
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
@@ -140,8 +144,11 @@ module optical_link #(
     );
 
     rx_slicer #(.B_DSP(B_DSP), .THRESH_LOW(RX_THRESH_LOW),
-                .THRESH_MID(RX_THRESH_MID), .THRESH_HIGH(RX_THRESH_HIGH)) slicer (
+                .THRESH_MID(RX_THRESH_MID), .THRESH_HIGH(RX_THRESH_HIGH),
+                .USE_EXTERNAL_THRESHOLDS(RX_USE_EXTERNAL_THRESHOLDS)) slicer (
         .clk(clk_sample), .rst(rst), .valid_in(rx_dsp_valid),
+        .threshold_low(rx_threshold_low), .threshold_mid(rx_threshold_mid),
+        .threshold_high(rx_threshold_high),
         .dsp_data(rx_dsp_data), .pam4_symbols(rx_symbols), .valid_out(slicer_valid)
     );
 

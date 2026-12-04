@@ -126,16 +126,70 @@ not apply the old linear-level expectations. Unknown samples, missing/distinct
 level failures, overrange, or incorrect calculated-versus-measured levels still
 fail the characterization.
 
-Calculated expectations (not yet confirmed by this bench on xrun): levels
+Calculated values for the default configuration: levels
 -44/-17/+17/+44, spacings 27/34/27 LSB, oracle midpoints -30.5/0/+30.5,
 frozen-linear minimum margin -0.5 LSB, and oracle minimum margin 13.5 LSB.
 The JSON explicitly records `ber_measured: false` and `ber: null`; disabled
 checker counters must not be interpreted as zero BER. Stage 3 will introduce
 controlled checker acquisition before measuring the three receiver cases.
-The existing ideal-result plotter is specific to the stage-1 output schema.
+To plot the characterization against the saved linear reference:
 
-No link simulation was run for this bench update; xrun confirmation is left to
-the user.
+```text
+python tests/plot_ideal_results.py results/mzm_static_2k --reference results/ideal_smoke_2k
+```
+
+The user confirmed that the stage-2 characterization works and agrees between
+xrun and Icarus. Its plotter also supports overlaying the saved linear reference.
+
+## Stage 3a: frozen linear thresholds with the static MZM
+
+This measures initial calibration mismatch. The static MZM is unchanged for the
+entire run; only the slicer thresholds change. Use the separate BER bench:
+
+```bash
+mkdir -p results/mzm_frozen_linear_2k
+xrun -64bit -sv -f tests/mzm_frozen_ber.f -top tb_mzm_frozen_ber +MEASURE_WORDS=1000000
+```
+
+One million recovered words means 128 million compared bits. Omit the plusarg
+for the shorter default of 10,000 words (1.28 million bits). `RESULTS_DIR` can
+override the output folder. No wrapper is required.
+
+Protocol:
+
+1. Set the runtime slicer thresholds to the calculated static-MZM oracle
+   midpoints (-30.5/0/+30.5 for the agreed settings), settle for startup, and
+   acquire validated PRBS lock.
+2. Keep `check_en` high. Assert `check_clear_counts` and switch to the frozen
+   linear thresholds (-16.5/0/+16.5) on a falling sample-clock edge.
+3. Carry a one-bit mode marker through the slicer/demapper valid enables. Just
+   before the checker consumes the first fully frozen-threshold word, release
+   counter clear. All measured words therefore use the frozen thresholds.
+4. Count the requested words. No reset, reseeding, or reacquisition occurs after
+   lock; received errors cannot change the checker's independent reference.
+
+`summary.json` records the acquisition and measurement thresholds, effective
+MZM/TIA settings, switch/measurement times, compared bits, errors, and BER.
+`level_errors.csv` records each true noiseless level's sample count, frozen
+decision, bit-error cost, and measured errors. The checker remains the BER
+reference; a separate static-level calculation verifies its error mask and
+total count. This is not a transmitted-data queue or an adaptive update.
+
+Expect roughly 25% BER for these settings: both inner levels (+/-17) cross the
+frozen +/-16.5 boundaries and suffer one Gray-label bit error. The exact rate
+uses the actual PRBS class frequencies, not an assumed uniform count. Nonzero
+BER is the expected result, not a test failure. Bad alignment, unknown samples,
+unexpected ADC levels, lost lock, or disagreeing error predictions still fail.
+
+Runtime threshold ports were added to `optical_link` and `rx_slicer`.
+`RX_USE_EXTERNAL_THRESHOLDS` defaults to zero, preserving the earlier benches'
+parameter-based slicing. Those benches tie the unused inputs to zero; the new
+bench enables them. MZM, ADC, and PRBS-checker behavior is unchanged.
+
+This bench measures the frozen case only. Oracle thresholds are used for
+acquisition, not counted as a separate oracle BER result. The characterization
+plotter is unchanged and does not accept this BER-summary schema. No link
+simulation was run for this stage-3 edit; user confirmation is pending.
 
 ## Timing and interface
 

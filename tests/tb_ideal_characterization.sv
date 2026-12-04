@@ -35,7 +35,8 @@ module tb_ideal_characterization #(
     real v_p, v_n;
 
     optical_link #(.TIA_Z_T(TEST_TIA_Z_T), .RX_THRESH_LOW(T_LOW),
-                   .RX_THRESH_MID(T_MID), .RX_THRESH_HIGH(T_HIGH)) dut (.*);
+                   .RX_THRESH_MID(T_MID), .RX_THRESH_HIGH(T_HIGH)) dut (
+        .rx_threshold_low(0.0), .rx_threshold_mid(0.0), .rx_threshold_high(0.0), .*);
     always #18.824 clk_half_rate = ~clk_half_rate;
     always #9.412 clk_sample = ~clk_sample;
 
