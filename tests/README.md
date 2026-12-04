@@ -1,6 +1,8 @@
-# Ideal IMDD link model
+# IMDD link model
 
-`optical_link.sv` now instantiates the full ideal single-wavelength IMDD path:
+`optical_link.sv` instantiates the single-wavelength IMDD path. On this branch the
+optical device is the static nonlinear MZM; the other analog blocks remain ideal.
+The stage-1 linear baseline belongs to the earlier linear-device revision.
 
 PRBS13 -> TX rate matcher -> PAM4 mapper -> TX DSP -> seven serializer lanes
 -> DAC/driver -> optical device -> fiber -> photodiode -> TIA -> VGA/CTLE -> ADC
@@ -94,6 +96,46 @@ python tests/plot_ideal_results.py results/ideal_smoke_2k
 This writes `ideal_levels.png`; it reads SV results without resimulating the link.
 The saved 2 kohm local check completed 128,000 bits with zero errors. The long
 xrun run remains pending; the 5 kohm characterization results are not retained.
+
+## Stage 2: characterize the MZM without PRBS lock
+
+Use `tb_mzm_characterization`, not the stage-1 ideal bench. The link does not
+require PRBS lock to operate: `check_en` controls only the checker. This bench
+holds it low, skips 20 ADC groups for startup, and collects a fixed number of
+64-sample groups directly from `adc_valid`. Incorrect slicer decisions therefore
+cannot prevent completion. A watchdog still catches missing ADC activity.
+
+From the model root on the xrun server:
+
+```bash
+mkdir -p results/mzm_static_2k
+xrun -64bit -sv -f tests/mzm_characterization.f -top tb_mzm_characterization +MEASURE_GROUPS=1000
+```
+
+Defaults: Vpi=6 V, effective bias=-3 V, laser input=2 mW, TIA=2 kohm, no noise or
+fiber loss. `MEASURE_GROUPS` defaults to 1000 (64,000 ADC samples). `RESULTS_DIR`
+can override `results/mzm_static_2k`. Use a separate folder from the saved ideal
+baseline; no wrapper or source copies are created.
+
+The bench saves `summary.json`, `adc_histogram.csv`, and `levels.csv`. It compares
+the observed four ADC levels against the MZM/photodiode/TIA/ADC calculation,
+computes oracle midpoints from those measured levels, and reports spacings,
+frozen-linear/oracle decision margins, voltage/power extrema, ADC overrange, and
+optical-power bounds. It does not assert that decoded bits are correct and does
+not apply the old linear-level expectations. Unknown samples, missing/distinct
+level failures, overrange, or incorrect calculated-versus-measured levels still
+fail the characterization.
+
+Calculated expectations (not yet confirmed by this bench on xrun): levels
+-44/-17/+17/+44, spacings 27/34/27 LSB, oracle midpoints -30.5/0/+30.5,
+frozen-linear minimum margin -0.5 LSB, and oracle minimum margin 13.5 LSB.
+The JSON explicitly records `ber_measured: false` and `ber: null`; disabled
+checker counters must not be interpreted as zero BER. Stage 3 will introduce
+controlled checker acquisition before measuring the three receiver cases.
+The existing ideal-result plotter is specific to the stage-1 output schema.
+
+No link simulation was run for this bench update; xrun confirmation is left to
+the user.
 
 ## Timing and interface
 

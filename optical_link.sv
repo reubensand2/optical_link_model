@@ -1,9 +1,9 @@
 `timescale 1ps / 1fs
 
-// Ideal IMDD link: TX -> optical device -> fiber -> photodiode -> TIA -> RX.
+// IMDD link: TX -> static nonlinear MZM -> fiber -> photodiode -> TIA -> RX.
 // serial_data_out is the complete signed DAC input word at each sample time.
 // Optical interfaces carry power in watts. The optical blocks are clockless;
-// their default parameters reproduce the original electrical-loop amplitudes.
+// other analog blocks remain ideal.
 module optical_link #(
     parameter int unsigned B_DAC = 7,
     parameter int unsigned B_ADC = 7,
@@ -13,9 +13,13 @@ module optical_link #(
     parameter real V_FS_DIFF = 4.0,
     parameter real V_CM = 1.0,
     parameter real ADC_FS_DIFF = 4.0,
+    // Original linear-reference constants, retained for stage-1 bench calculations.
+    // These two parameters do not control the MZM transfer.
     parameter real OPTICAL_P_BIAS = 1.0e-3,
     parameter real OPTICAL_K_W_PER_V = 0.25e-3,
     parameter real LASER_POWER = 2.0e-3,
+    parameter real MZM_V_PI = 6.0,
+    parameter real MZM_V_BIAS = -MZM_V_PI / 2.0,
     parameter real FIBER_LOSS_DB = 0.0,
     parameter real PD_RESPONSIVITY = 0.8,
     parameter real PD_I_DARK = 0.0,
@@ -103,8 +107,8 @@ module optical_link #(
         .serializer_in(serial_data_out), .v_p(v_p), .v_n(v_n)
     );
 
-    optical_device #(.P_BIAS(OPTICAL_P_BIAS), .K_W_PER_V(OPTICAL_K_W_PER_V),
-                     .P_LASER(LASER_POWER)) modulator (
+    optical_device #(.P_LASER(LASER_POWER), .V_PI(MZM_V_PI),
+                     .V_BIAS(MZM_V_BIAS)) modulator (
         .v_p(v_p), .v_n(v_n), .p_opt_out(p_opt_tx)
     );
 

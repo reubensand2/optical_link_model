@@ -154,11 +154,17 @@ that preserves increasing PAM4 order. For this ideal push-pull model the
 per-arm excursions are +/-V_diff/2; do not multiply the differential drive by
 two again. Keep eta=1 and fiber loss zero.
 
-Use Vpi=6.5 V as an initial illustrative silicon-MZM value, based on the
-lecture's typical 6–7 V range. Set V_bias once for this static stage. Quadrature
-is the initial characterization point; inspect a small declared neighborhood
-if needed for the feasibility gate. A nonzero constant bias is an operating
-point, not drift. It becomes drift only when varied during the run.
+For example, v_p=V_CM+0.5 V and v_n=V_CM-0.5 V give V_diff=1 V. Each arm
+has a 0.5 V data excursion about its common mode, but their difference is 1 V.
+The MZM equation already uses that 1 V. The separate effective DC phase bias
+does not change this definition of the data excursion.
+
+Use the agreed Vpi=6 V, V_bias=-3 V (increasing quadrature), 2 mW laser input,
+2 kohm TIA, 0.8 A/W responsivity, 0.8 mA TIA subtraction, and 4 V DAC/ADC ranges.
+Vpi is illustrative within the lecture's typical 6–7 V silicon range. A nonzero
+constant bias is an operating point, not drift. It becomes drift only when
+varied during the run. Calculated ADC levels are -44/-17/+17/+44 and their
+midpoints are -30.5/0/+30.5; the user will verify them in xrun.
 
 The old exploratory kappa settings and -20/0/+20 thresholds are not adopted:
 changing to Vpi requires recalculating levels and headroom. Preserve the original
@@ -172,11 +178,17 @@ Do not compare mismatched scales without explaining the mismatch.
 1. Implement the MZM as a small separate module and preserve the linear device.
 2. Compute Pout for the four electrical levels, then propagate through the ideal
    photodiode, fixed TIA DC subtraction/gain, and actual ADC quantizer.
-3. Verify calculated values against steady-state simulation samples. No noise
+3. Use `tb_mzm_characterization` with the PRBS checker disabled. After 20 startup
+   ADC groups, collect 1000 valid groups directly from `adc_valid`; do not wait
+   for checker lock, correct recovered bits, or the old linear-level assertions.
+   Save the histogram, levels CSV, and JSON in `results/mzm_static_2k`. This is
+   characterization only, with no BER result or zero-error upper bound.
+4. Verify calculated values against steady-state simulation samples. No noise
    means each symbol class should have a single code for a fixed operating point.
-4. Record level means, adjacent spacings, midpoint thresholds, gain/offset
+5. Record level means, adjacent spacings, midpoint thresholds, gain/offset
    changes, and ADC headroom. Verify monotonic order and distinct ADC codes.
-5. Complete the feasibility check above before selecting the main static case.
+6. Use the saved four levels to establish the stage-3 oracle benchmark. This
+   bench does not yet implement acquisition switching, adaptive tracking, or BER.
 
 ### Results to produce
 
@@ -202,6 +214,11 @@ this stage because it depends on the chosen threshold rule. If shown here, label
 it specifically as frozen-linear-threshold BER; the complete comparison follows.
 
 ## 3. Static correction — Fixed versus oracle versus adaptive
+
+**Framing: initial calibration.** Frozen linear thresholds illustrate calibration
+mismatch, oracle midpoints provide an achievable static-calibration benchmark,
+and adaptation initialized from the linear levels demonstrates decision-directed
+convergence toward that benchmark. All receivers see the same static MZM signal.
 
 ### Three receivers on the same samples
 
@@ -235,11 +252,14 @@ sort estimates and relabel classes.
 
 1. Use one shared ADC sample stream feeding the three receiver/checker branches.
    Keep receiver latency and BER windows identical; do not build a full scoreboard.
-2. Establish clean checker phase under the linear reference, then switch to the
-   selected MZM condition at a documented 64-symbol boundary. This transition is
-   an experiment control, not a physical model of transmitter startup.
-3. Preserve PRBS phase, initialize the adaptive loop from the linear levels,
-   and start a common transient window at the first full affected recovered word.
+2. With the static MZM already active, temporarily use oracle midpoint thresholds
+   to establish clean PRBS phase. The checker remains enabled afterwards; do not
+   loosen validation to acquire from systematically misclassified data.
+3. At a documented boundary, switch each receiver to its test threshold rule and
+   initialize adaptive estimates from the linear levels. Acquisition must not
+   train those estimates. Pipeline-align the switch and counter clears, preserve
+   checker phase, and count the common transient from the first full affected
+   recovered word. This controlled acquisition is not unaided cold-start proof.
 4. Start with mu=1/64. Run only mu=1/16 and 1/256 as a small convergence comparison.
    Select one primary setting; there is no noise-induced misadjustment study.
 5. Allow 65,536 settling symbols initially, then measure the same 640,000-symbol
@@ -283,6 +303,11 @@ threshold error and decision margin are required alongside BER.
 
 ## 4. Small bias drift — Background tracking
 
+**Framing: maintaining calibration during operation.** Start with correctly
+calibrated static-MZM thresholds. Freeze that calibration in the fixed receiver;
+the oracle follows the true drifting levels and adaptation estimates their
+movement. This isolates tracking from the stage-3 initial calibration mismatch.
+
 ### Main comparison and procedure
 
 Use one slow bias ramp, with endpoint holds, and the selected mu. Start from the
@@ -292,13 +317,12 @@ endpoint shift using the characterization calculations so codes remain distinct,
 monotonic, and unclipped. Record the shift in volts and equivalent phase radians.
 This is an accelerated controlled drift profile, not a measured thermal dynamic.
 
-The default fixed comparator is the stage-3 oracle threshold set, now frozen at
+The fixed comparator is the stage-3 oracle threshold set, now frozen at
 its initial value. This isolates failure to track from initial calibration error.
 The other two receivers are current-bias oracle midpoints and continuously
-adaptive thresholds. Keep exactly three primary curves. Decide before running
-whether to retain the frozen linear thresholds instead; label the choice
-explicitly and use the same choice in plots/report. A fourth fixed curve is not
-required. If the adaptive static case failed to converge, resolve or report that
+adaptive thresholds. Keep exactly three primary curves; do not use the frozen
+linear thresholds as this stage's fixed baseline. If the adaptive static case
+failed to converge, resolve or report that
 limitation before claiming a successfully initialized drift experiment.
 
 Update the runtime oracle from the known bias and noiseless ADC conversion, not

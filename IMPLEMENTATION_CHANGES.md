@@ -77,3 +77,27 @@
   optical clamping. The 5 kohm result folder was removed by the user and is not
   part of the comparison. New-bench xrun validation is pending.
   The user's earlier server run was at effective 5 kohm, not 2 kohm (top-level override).
+
+## 2026-12-02 — Static Vpi-based MZM transfer
+
+- Replaced the linear optical-device equation with the lossless push-pull MZM
+  cosine intensity transfer; defaults: Vpi=6 V, effective bias=-3 V, input power=2 mW.
+- Exposed `MZM_V_PI` and `MZM_V_BIAS` at the link top level. Original linear
+  constants remain reference values for the unchanged ideal characterization bench.
+- Preserved the user's `int'()` rounding fix. User reports the ideal bench passed
+  on xrun; no local simulations were run for this MZM edit.
+- Receiver/testbench behavior is unchanged. The stage-1 bench assumes linear
+  levels and clean fixed-threshold acquisition, so it is not yet an MZM BER bench.
+
+## 2026-12-03 — MZM characterization independent of PRBS lock
+
+- Completed `tb_mzm_characterization` and its file list. Checker stays disabled;
+  after 20 startup ADC groups, it collects 1000 groups directly from `adc_valid`.
+  No PRBS lock or correct recovered bits are required; the watchdog only bounds
+  the wait for ADC activity. Link/checker modules needed no changes for this.
+- Saves levels, histogram, oracle midpoints, signed decision margins, analog
+  extrema, and overrange/power checks in `results/mzm_static_2k`. BER is explicitly
+  not measured. Preserved `int'()` rounding and the separate stage-1 bench.
+- Plan now distinguishes stage-3 initial calibration from stage-4 maintenance
+  of a correctly established calibration; stage 4 freezes nominal MZM thresholds.
+- Documentation/static checks only; no compilation or link simulation was run.
