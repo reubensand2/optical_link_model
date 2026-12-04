@@ -18,7 +18,7 @@ module rx_slicer #(
 );
     // Default preserves parameter-based slicing. The BER experiment enables
     // external thresholds to switch calibration at runtime, between valid words.
-    wire real active_threshold_low, active_threshold_mid, active_threshold_high;
+    real active_threshold_low, active_threshold_mid, active_threshold_high;
     assign active_threshold_low = USE_EXTERNAL_THRESHOLDS ? threshold_low : THRESH_LOW;
     assign active_threshold_mid = USE_EXTERNAL_THRESHOLDS ? threshold_mid : THRESH_MID;
     assign active_threshold_high = USE_EXTERNAL_THRESHOLDS ? threshold_high : THRESH_HIGH;
