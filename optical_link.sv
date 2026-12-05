@@ -31,7 +31,14 @@ module optical_link #(
     parameter real RX_THRESH_MID = 0.0,
     parameter real RX_THRESH_HIGH = 42.0,
     parameter int unsigned CHECK_ACQUIRE_WORDS = 3,
-    parameter bit RX_USE_EXTERNAL_THRESHOLDS = 1'b0
+    parameter bit RX_USE_EXTERNAL_THRESHOLDS = 1'b0,
+    parameter bit RX_ENABLE_ADAPTATION = 1'b0,
+    parameter real RX_ADAPT_MU = 1.0/64.0,
+    parameter real RX_INIT_LEVEL_0 = -63.0,
+    parameter real RX_INIT_LEVEL_1 = -21.0,
+    parameter real RX_INIT_LEVEL_2 = 21.0,
+    parameter real RX_INIT_LEVEL_3 = 63.0,
+    parameter real RX_MIN_LEVEL_SPACING = 1.0
 ) (
     input  logic clk_half_rate,       // 26.5625 GHz for 53.125 GS/s
     input  logic clk_sample,          // 53.125 GHz; sample halfway between DAC updates
@@ -41,6 +48,8 @@ module optical_link #(
     input  real rx_threshold_low,     // Used only with RX_USE_EXTERNAL_THRESHOLDS
     input  real rx_threshold_mid,
     input  real rx_threshold_high,
+    input  logic rx_adapt_enable,
+    input  logic rx_adapt_freeze,
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
@@ -145,10 +154,15 @@ module optical_link #(
 
     rx_slicer #(.B_DSP(B_DSP), .THRESH_LOW(RX_THRESH_LOW),
                 .THRESH_MID(RX_THRESH_MID), .THRESH_HIGH(RX_THRESH_HIGH),
-                .USE_EXTERNAL_THRESHOLDS(RX_USE_EXTERNAL_THRESHOLDS)) slicer (
+                .USE_EXTERNAL_THRESHOLDS(RX_USE_EXTERNAL_THRESHOLDS),
+                .ENABLE_ADAPTATION(RX_ENABLE_ADAPTATION), .ADAPT_MU(RX_ADAPT_MU),
+                .INIT_LEVEL_0(RX_INIT_LEVEL_0), .INIT_LEVEL_1(RX_INIT_LEVEL_1),
+                .INIT_LEVEL_2(RX_INIT_LEVEL_2), .INIT_LEVEL_3(RX_INIT_LEVEL_3),
+                .MIN_LEVEL_SPACING(RX_MIN_LEVEL_SPACING)) slicer (
         .clk(clk_sample), .rst(rst), .valid_in(rx_dsp_valid),
         .threshold_low(rx_threshold_low), .threshold_mid(rx_threshold_mid),
         .threshold_high(rx_threshold_high),
+        .adapt_enable(rx_adapt_enable), .adapt_freeze(rx_adapt_freeze),
         .dsp_data(rx_dsp_data), .pam4_symbols(rx_symbols), .valid_out(slicer_valid)
     );
 

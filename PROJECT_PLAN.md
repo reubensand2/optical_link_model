@@ -275,6 +275,14 @@ the static oracle BER comparison and adaptive loop remain subsequent work. User
 confirmation of this new bench is pending; stage-2 MZM characterization has been
 confirmed to agree between xrun and Icarus.
 
+The frozen BER bench has since been confirmed on both simulators. The adaptive
+implementation is now in `rx_slicer` with its own `tb_mzm_adaptive_ber` bench:
+oracle acquisition with estimates held at the linear initialization, then
+decision-directed updates and a separately counted settling/steady-state window.
+Outputs go to `results/mzm_adaptive_2k`, including a bounded convergence trace.
+No adaptive compilation/simulation result is claimed yet. The current code
+remains on the user's existing branch; branch creation is left to the user.
+
 ### Results to produce
 
 - **Figure 3:** four estimated levels versus symbol index, with true levels as

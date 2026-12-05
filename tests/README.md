@@ -191,6 +191,61 @@ acquisition, not counted as a separate oracle BER result. The characterization
 plotter is unchanged and does not accept this BER-summary schema. No link
 simulation was run for this stage-3 edit; user confirmation is pending.
 
+## Stage 3c: adaptive levels and midpoint thresholds
+
+The user confirmed that the frozen-threshold experiment works on xrun and
+Icarus. The new adaptive bench uses the same oracle-acquisition and word-marker
+protocol, then enables decision-directed tracking from the **linear** levels
+-25/-8/+8/+25. Oracle acquisition does not update those estimates.
+
+```bash
+mkdir -p results/mzm_adaptive_2k
+xrun -64bit -sv -f tests/mzm_adaptive_ber.f -top tb_mzm_adaptive_ber +MEASURE_WORDS=1000000
+```
+
+Defaults are 1024 settling words (65,536 adaptive symbols), then 10,000 measured
+words (1.28 million bits). The example overrides only the measured window to
+128 million bits. `SETTLE_WORDS`, `MEASURE_WORDS`, `TRACE_WORDS`, and `RESULTS_DIR`
+are runtime plusargs. `SETTLE_WORDS=0` counts convergence errors directly in the
+measurement window. Adaptation remains active throughout both windows. Counter
+clearing between windows occurs in a gap with no valid word, so no adaptive
+samples are discarded and checker phase remains intact.
+
+For each known sample x, the slicer decides class k from the current midpoints,
+then updates only `L[k] += mu*(x-L[k])`. The next sample uses the new midpoints.
+All 64 samples are processed in temporal order, with temporary state committed
+once per group. The loop receives no transmitted labels or oracle levels.
+`TEST_MU` is an elaboration parameter, initially 1/64; change it to compare 1/16
+and 1/256. `RX_ENABLE_ADAPTATION` defaults to false for older benches.
+
+Runtime controls: `rx_adapt_enable` selects the tracked midpoints and enables
+updates; `rx_adapt_freeze` holds those estimates while continuing to slice with
+them. When adaptation is disabled, external/parameter slicing works as before.
+Global reset initializes the levels and diagnostic counts. Acquisition uses
+external oracle thresholds with adaptation disabled, not a global reset later.
+Updates that would put adjacent estimates less than 1 LSB apart are rejected and
+counted; estimates are never sorted. Unknown samples yield unknown decisions and
+skip updates. Unvisited classes retain their estimates. Class visits count
+decisions while in adaptive mode, including when estimates are frozen.
+
+Saved output is `summary.json`, `level_errors.csv`, and `convergence.csv`.
+The trace contains initial state, end-of-group estimates/midpoints/error for the
+first `TRACE_WORDS` groups (default 1024), and a final row if the run is longer.
+It does not grow with every word of a long BER run. Its `window_bits/errors`
+columns reset between settling and measurement; `adaptive_symbols` and estimator
+visit counts continue. All states are end-of-group, not per-sample thresholds.
+The existing characterization plotter is unchanged; this is a separate trace format.
+
+Summary metrics include transient and steady-state BER, final threshold RMSE,
+class visits, and spacing-guard events. Convergence is threshold RMSE below 5%
+of the true minimum spacing for four consecutive groups. `convergence_symbols`
+is the end of the first qualifying group; `convergence_confirmed_symbols` is the
+end of the fourth. Convert symbols to ns using 18.824 ps/symbol. Failure to
+converge or nonzero BER is a result, not a measurement-integrity failure. The
+bench verifies the checker mask against noiseless true labels but does not feed
+that information into the tracker. No compilation or simulation was run for
+this adaptive edit; the user will validate it.
+
 ## Timing and interface
 
 - `clk_half_rate`: nominal 26.5625 GHz, with DAC updates on both edges.

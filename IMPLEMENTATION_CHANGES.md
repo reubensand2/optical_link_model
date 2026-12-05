@@ -115,3 +115,17 @@
 - Saves BER summary and per-level error counts; asserts agreement between the
   checker error mask and the known noiseless-level/Gray-label prediction.
 - Same `mzm_nonlinear` branch. Static checks only; experiment run left to user.
+
+## 2026-12-04 — Decision-directed level tracking
+
+- User confirmed frozen BER works on xrun/Icarus. Added optional slicer adaptation:
+  four real level estimates, selected-class LMS-style updates, and three midpoint
+  thresholds, processed in order within each 64-sample group. Default mu=1/64.
+- Added adaptation enable/freeze, 1 LSB spacing guards, class-visit/unknown counts,
+  and linear-level initialization. Oracle acquisition never trains estimates.
+  Older benches tie adaptation controls off. Real signals use `real`, not `wire real`.
+- Added `tb_mzm_adaptive_ber` and file list: preserves checker phase, measures
+  transient/steady BER separately, and saves a bounded end-of-group convergence
+  trace plus final estimates/error metrics. Characterization plotter unchanged.
+- Edits only: no compiler, simulation, or test script was run. Branch unchanged;
+  the user will create the adaptive branch and validate results.
