@@ -64,7 +64,7 @@ module tb_mzm_frozen_ber #(
     end
 
     integer measure_words = 10000;
-    string results_dir = "results/mzm_frozen_linear_2k";
+    string results_dir = "results/mzm_frozen_oracle_2k";
     integer ignored, summary_fd, levels_fd, code, true_class;
     integer mzm_levels [0:3], frozen_decisions [0:3], bit_cost [0:3];
     integer sample_classes [0:63];
@@ -77,9 +77,9 @@ module tb_mzm_frozen_ber #(
     logic [1:0] truth_label, decision_label;
 
     function automatic integer frozen_decision(input integer value);
-        if (value < T_LOW) frozen_decision = 0;
-        else if (value < T_MID) frozen_decision = 1;
-        else if (value < T_HIGH) frozen_decision = 2;
+        if (value < oracle_thresholds[0]) frozen_decision = 0;
+        else if (value < oracle_thresholds[1]) frozen_decision = 1;
+        else if (value < oracle_thresholds[2]) frozen_decision = 2;
         else frozen_decision = 3;
     endfunction
 
@@ -92,10 +92,10 @@ module tb_mzm_frozen_ber #(
         if (checker_ready !== 1'b1 || !check_en || !recovered_frozen_tag)
             $fatal(1, "Measurement lost lock or contains an acquisition word");
         if ($isunknown(recovered_bits)) $fatal(1, "Unknown recovered bits");
-        if (dut.slicer.active_threshold_low != T_LOW ||
-            dut.slicer.active_threshold_mid != T_MID ||
-            dut.slicer.active_threshold_high != T_HIGH)
-            $fatal(1, "Measured thresholds are not the frozen linear reference");
+        if (dut.slicer.active_threshold_low != oracle_thresholds[0] ||
+            dut.slicer.active_threshold_mid != oracle_thresholds[1] ||
+            dut.slicer.active_threshold_high != oracle_thresholds[2])
+            $fatal(1, "Measured thresholds are not the oracle midpoints");
         predicted_word_errors = '0;
         // This static-channel check is not a TX scoreboard. The already verified
         // distinct noiseless ADC codes identify classes for diagnostics only.
@@ -171,16 +171,24 @@ module tb_mzm_frozen_ber #(
             mzm_levels[k] = adc_round(adc_v/ADC_LSB);
             if (k > 0 && mzm_levels[k] <= mzm_levels[k-1])
                 $fatal(1, "MZM levels must be distinct and increasing");
-            frozen_decisions[k] = frozen_decision(mzm_levels[k]);
-            truth_label = gray_label(k);
-            decision_label = gray_label(frozen_decisions[k]);
-            bit_cost[k] = int'(truth_label[0] ^ decision_label[0]) +
-                          int'(truth_label[1] ^ decision_label[1]);
+            // frozen_decisions[k] = frozen_decision(mzm_levels[k]);
+            // truth_label = gray_label(k);
+            // decision_label = gray_label(frozen_decisions[k]);
+            // bit_cost[k] = int'(truth_label[0] ^ decision_label[0]) +
+            //               int'(truth_label[1] ^ decision_label[1]);
             class_samples[k] = 0;
             class_errors[k] = 0;
         end
         for (integer j = 0; j < 3; j++)
             oracle_thresholds[j] = (mzm_levels[j]+mzm_levels[j+1])/2.0;
+
+        for (integer k = 0; k < 4; k++) begin
+            frozen_decisions[k] = frozen_decision(mzm_levels[k]);
+            truth_label = gray_label(k);
+            decision_label = gray_label(frozen_decisions[k]);
+            bit_cost[k] = int'(truth_label[0] ^ decision_label[0]) +
+                        int'(truth_label[1] ^ decision_label[1]);
+        end
         rx_threshold_low=oracle_thresholds[0];
         rx_threshold_mid=oracle_thresholds[1];
         rx_threshold_high=oracle_thresholds[2];
@@ -205,7 +213,7 @@ module tb_mzm_frozen_ber #(
         // every valid received word, including words excluded during the switch.
         @(negedge clk_sample);
         check_clear_counts = 1;
-        rx_threshold_low=T_LOW; rx_threshold_mid=T_MID; rx_threshold_high=T_HIGH;
+        // rx_threshold_low=T_LOW; rx_threshold_mid=T_MID; rx_threshold_high=T_HIGH;
         frozen_mode = 1;
         switch_ps = $realtime;
 
