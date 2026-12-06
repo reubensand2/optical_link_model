@@ -254,7 +254,7 @@ the frozen receiver starts from the calibrated MZM midpoints (approximately
 
 ```bash
 mkdir -p results/mzm_bias_drift_2k
-xrun -64bit -sv -f tests/mzm_bias_drift.f -top tb_mzm_bias_drift
+xrun -64bit -sv -f tests/mzm_bias_drift.f -top tb_mzm_bias_drift +NOISE_SIGMA_LSB=0 +RESULTS_DIR=results/mzm_bias_drift_2k
 ```
 
 The bench has one optical link/ADC. Its DSP sample groups feed three receivers:
@@ -299,9 +299,48 @@ one row per measured group (1344 rows for the default run).
 Calculated endpoint levels are approximately -34/-2/+31/+50, with current oracle
 midpoints -18/+14.5/+40.5. A frozen +30.5 boundary should eventually misclassify
 the +31 inner level; adaptive/oracle behavior will be measured, not assumed.
-The bench checks each PRBS error mask against the noiseless level labels and
-fails if the oracle produces errors (which would indicate a modeling/alignment
-problem). No compilation or link simulation was run for this drift edit.
+The bench checks each PRBS error mask against the sampled TX labels. With noise
+disabled, oracle errors indicate a modeling/alignment problem and fail the run;
+with noise enabled, they are allowed. The user reported 5109 frozen errors / 172032 bits, and zero
+oracle/adaptive errors, in the noiseless experiment.
+
+### One simple noisy comparison
+
+Keep the noiseless result as the clean tracking demonstration, and add only one
+equivalent Gaussian receiver-noise case. No SNR sweep or physical noise models
+are needed. Run the same bench:
+
+```bash
+mkdir -p results/mzm_bias_drift_noise_2k
+xrun -64bit -sv -f tests/mzm_bias_drift.f -top tb_mzm_bias_drift +NOISE_SIGMA_LSB=3 +NOISE_SEED=20261205
+```
+
+The bench now defaults to this noisy result directory and sigma=3 ADC LSB RMS
+(0.09375 V differential at the ADC input). `NOISE_SIGMA_LSB=0` disables noise;
+the explicit clean command above retains the earlier folder. `RESULTS_DIR` can
+override either. The seed is repeatable within a simulator; RNG implementations
+may produce different exact noise sequences on different platforms.
+
+Noise is generated once per sample before the ADC and shared by all three
+receivers. It is added symmetrically to the differential voltages, preserving
+common mode. Acquisition/calibration remain noiseless; noise is enabled for all
+measured pre/ramp/post groups. This is a controlled background-operation test,
+not a noisy-startup study. It is equivalent sampled voltage noise, not a full
+laser-RIN, shot-noise, or TIA thermal-noise implementation.
+
+Noisy ADC codes cannot identify their true transmitted classes. For verification
+only, the bench now samples the TX DAC word at each ADC edge and publishes those
+64 labels with the matching ADC group. They check the PRBS error masks but never
+enter the slicer updates. No transmitted-data queue or noisy level clustering is
+added. Oracle errors are allowed with noise; the known-noiseless midpoint rule
+is retained as the benchmark, not claimed as globally BER-optimal with noise.
+
+The same summary/trace format is retained with additional summary fields for
+noise sigma/seed, measured noise mean/RMS/std, and ADC overrange count. Measured
+noise statistics exclude acquisition/calibration. Finite random samples may
+still give zero errors; report counts and avoid promising a nonzero BER floor.
+Keep the presentation to the existing tracking figure and a short BER comparison.
+No compilation or simulation was run for the noise edit.
 
 ## Timing and interface
 

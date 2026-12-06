@@ -55,6 +55,7 @@ module tb_mzm_bias_drift #(
     logic check_en=0, check_clear_counts=0;
     logic rx_adapt_enable=0, rx_adapt_freeze=0, frozen_freeze=0;
     real mzm_bias_offset_v=0.0;
+    real rx_noise_v=0.0;
     real rx_threshold_low, rx_threshold_mid, rx_threshold_high;
     real fir_taps [2:0], v_p, v_n;
     wire clk_parallel, adc_valid, recovered_valid, checker_ready, global_error;
@@ -108,13 +109,33 @@ module tb_mzm_bias_drift #(
 
     integer calibrate_words=1024, pre_words=64, ramp_words=1024, post_words=256;
     real drift_delta_v=0.6;
-    string results_dir="results/mzm_bias_drift_2k";
+    real noise_sigma_lsb=3.0;
+    integer initial_noise_seed=20261205, noise_seed;
+    string results_dir="results/mzm_bias_drift_noise_2k";
     integer ignored, summary_fd, trace_fd;
     logic start_schedule=0;
     integer source_phase=-1, sampled_phase=-1, published_phase=-1;
     real sampled_bias=0.0, published_bias=0.0;
     integer dsp_phase=-1, sliced_phase=-1, received_phase=-1;
     logic sliced_adaptive=0, received_adaptive=0;
+    integer sample_classes [0:63], published_classes [0:63];
+    real group_noise_sum=0.0, group_noise_squared=0.0;
+    real published_noise_sum=0.0, published_noise_squared=0.0;
+    real noise_sum=0.0, noise_squared=0.0;
+    real measured_noise_mean, measured_noise_rms, measured_noise_std, noise_variance;
+    longint unsigned group_overrange=0, published_overrange=0, overrange_count=0;
+
+    // Generate one Gaussian differential-voltage sample for the ONE ADC. A 1 fs
+    // scheduling offset lets bias_schedule finish first, avoiding an edge race.
+    // Acquisition/calibration stay noiseless; noise starts with the first PRE group.
+    // $dist_normal is integer-valued: scale a finely quantized standard normal.
+    always @(negedge clk_sample) begin
+        #0.001;
+        if (rst && start_schedule && source_phase>=0 && noise_sigma_lsb>0.0)
+            rx_noise_v = ADC_LSB*noise_sigma_lsb*
+                         ($itor($dist_normal(noise_seed,0,1000000))/1000000.0);
+        else rx_noise_v=0.0;
+    end
 
     // Bias changes only at the falling edge following an ADC group publication.
     // Every group therefore has one bias value and one experiment phase tag.
@@ -122,11 +143,30 @@ module tb_mzm_bias_drift #(
         if (rst) begin
             if (dut.adc_converter.sample_index==0) begin
                 sampled_bias=mzm_bias_offset_v; sampled_phase=source_phase;
+                group_noise_sum=0.0; group_noise_squared=0.0; group_overrange=0;
             end
             if (magnitude(mzm_bias_offset_v-sampled_bias)>1e-12)
                 $fatal(1,"Bias changed inside an ADC group");
+            // Verification-only TX labels sampled at the SAME edge as the ADC.
+            // No label connection goes to any slicer or adaptation equation.
+            case ($signed(serial_data_out))
+                -7'sd63: sample_classes[dut.adc_converter.sample_index]=0;
+                -7'sd21: sample_classes[dut.adc_converter.sample_index]=1;
+                 7'sd21: sample_classes[dut.adc_converter.sample_index]=2;
+                 7'sd63: sample_classes[dut.adc_converter.sample_index]=3;
+                default: sample_classes[dut.adc_converter.sample_index]=-1;
+            endcase
+            group_noise_sum=group_noise_sum+rx_noise_v;
+            group_noise_squared=group_noise_squared+rx_noise_v*rx_noise_v;
+            if ((dut.adc_input_p-dut.adc_input_n)/ADC_LSB < -64.0-1e-9 ||
+                (dut.adc_input_p-dut.adc_input_n)/ADC_LSB > 63.0+1e-9)
+                group_overrange=group_overrange+1;
             if (dut.adc_converter.sample_index==63) begin
                 published_bias=sampled_bias; published_phase=sampled_phase;
+                for (integer i=0; i<64; i++) published_classes[i]=sample_classes[i];
+                published_noise_sum=group_noise_sum;
+                published_noise_squared=group_noise_squared;
+                published_overrange=group_overrange;
             end
         end
     end
@@ -190,7 +230,7 @@ module tb_mzm_bias_drift #(
 
     longint unsigned phase_bits [0:2], phase_errors [0:2][0:2];
     longint unsigned collected_words=0, predicted_errors [0:2];
-    integer row_errors [0:2], actual_class, code;
+    integer row_errors [0:2], actual_class;
     logic [127:0] predicted_masks [0:2];
     logic [1:0] truth;
     real frozen_levels [0:3], frozen_thresholds [0:2];
@@ -242,10 +282,8 @@ module tb_mzm_bias_drift #(
         end
         for (integer i=0; i<64; i++) begin
             if ($isunknown(samples[i])) $fatal(1,"Unknown ADC sample");
-            code=$signed(samples[i]); actual_class=-1;
-            for (integer k=0; k<4; k++)
-                if (code==true_code(k,published_bias)) actual_class=k;
-            if (actual_class<0) $fatal(1,"Sample differs from the sampled-bias transfer");
+            actual_class=published_classes[i];
+            if (actual_class<0 || actual_class>3) $fatal(1,"Invalid sampled TX symbol label");
             truth=gray_label(actual_class);
             for (integer m=0; m<3; m++) begin
                 predicted_masks[m][2*i]=mode_data[m][2*i]^truth[1];
@@ -262,7 +300,11 @@ module tb_mzm_bias_drift #(
             predicted_errors[m]=predicted_errors[m]+row_errors[m];
             phase_errors[received_phase][m]=phase_errors[received_phase][m]+row_errors[m];
         end
-        if (row_errors[1]!=0) $fatal(1,"Oracle made errors: check oracle/data alignment");
+        if (noise_sigma_lsb==0.0 && row_errors[1]!=0)
+            $fatal(1,"Noiseless oracle made errors: check oracle/data alignment");
+        noise_sum=noise_sum+published_noise_sum;
+        noise_squared=noise_squared+published_noise_squared;
+        overrange_count=overrange_count+published_overrange;
         for (integer k=0; k<4; k++)
             if (frozen_slicer.level_estimates[k]!=frozen_levels[k])
                 $fatal(1,"Frozen calibration changed during drift");
@@ -290,8 +332,18 @@ module tb_mzm_bias_drift #(
     endtask
 
     task automatic save_results;
+        measured_noise_mean=noise_sum/(64.0*real'(collected_words));
+        measured_noise_rms=$sqrt(noise_squared/(64.0*real'(collected_words)));
+        noise_variance=measured_noise_rms*measured_noise_rms-measured_noise_mean*measured_noise_mean;
+        if (noise_variance<0.0) noise_variance=0.0;
+        measured_noise_std=$sqrt(noise_variance);
         $fdisplay(summary_fd,"{");
-        $fdisplay(summary_fd,"  \"experiment\": \"mzm_bias_drift\", \"status\": \"passed\", \"noise\": false,");
+        $fdisplay(summary_fd,"  \"experiment\": \"mzm_bias_drift\", \"status\": \"passed\", \"noise\": %s,",(noise_sigma_lsb>0.0)?"true":"false");
+        $fdisplay(summary_fd,"  \"noise_sigma_lsb\": %.12g, \"noise_sigma_v\": %.12g, \"noise_seed\": %0d,",noise_sigma_lsb,noise_sigma_lsb*ADC_LSB,initial_noise_seed);
+        $fdisplay(summary_fd,"  \"noise_during_calibration\": false, \"noise_mean_v_measured\": %.12g,",measured_noise_mean);
+        $fdisplay(summary_fd,"  \"noise_rms_v_measured\": %.12g, \"noise_std_v_measured\": %.12g,",measured_noise_rms,measured_noise_std);
+        $fdisplay(summary_fd,"  \"adc_overrange_samples\": %0d,",overrange_count);
+        $fdisplay(summary_fd,"  \"oracle_rule\": \"midpoints of known noiseless ADC levels\",");
         $fdisplay(summary_fd,"  \"tia_ohms\": %.12g, \"vpi_v\": %.12g, \"base_bias_v\": %.12g,",TEST_TIA_Z_T,TEST_MZM_V_PI,TEST_MZM_V_BIAS);
         $fdisplay(summary_fd,"  \"mu\": %.12g, \"drift_delta_v\": %.12g, \"drift_delta_rad\": %.12g,",TEST_MU,drift_delta_v,PI*drift_delta_v/TEST_MZM_V_PI);
         $fdisplay(summary_fd,"  \"sample_period_ps\": 18.824, \"calibrate_words\": %0d,",calibrate_words);
@@ -334,9 +386,13 @@ module tb_mzm_bias_drift #(
         ignored=$value$plusargs("RAMP_WORDS=%d",ramp_words);
         ignored=$value$plusargs("POST_WORDS=%d",post_words);
         ignored=$value$plusargs("DRIFT_DELTA_V=%f",drift_delta_v);
+        ignored=$value$plusargs("NOISE_SIGMA_LSB=%f",noise_sigma_lsb);
+        ignored=$value$plusargs("NOISE_SEED=%d",initial_noise_seed);
+        noise_seed=initial_noise_seed;
         ignored=$value$plusargs("RESULTS_DIR=%s",results_dir);
         if (calibrate_words<1 || pre_words<1 || ramp_words<1 || post_words<1 ||
-            TEST_TIA_Z_T<=0 || TEST_MZM_V_PI<=0) $fatal(1,"Invalid drift settings");
+            TEST_TIA_Z_T<=0 || TEST_MZM_V_PI<=0 || noise_sigma_lsb<0.0)
+            $fatal(1,"Invalid drift/noise settings");
         validate_bias(0.0); validate_bias(drift_delta_v);
         for (integer j=0; j<3; j++)
             if (true_code(j+1,drift_delta_v)-true_code(j,drift_delta_v)<final_min_spacing)

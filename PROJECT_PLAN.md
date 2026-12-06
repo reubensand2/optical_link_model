@@ -21,11 +21,13 @@ and then test their response to a small bias drift.
 noiseless nonlinear optical link, and when can a decision-directed level tracker
 approach known-level midpoint thresholds without knowing the transmitter model?
 
-The required impairment is the MZM's nonlinear transfer, followed by variation of
-its bias. Do not add Gaussian noise, shot noise, RIN, bandwidth limitation, ISI,
-dispersion, timing errors, or ADC mismatch. Existing ideal ADC quantization is
-retained and documented; it is not a new impairment sweep. Fiber loss remains
-zero. ADC clipping must be absent in the main experiments.
+The main impairment is the MZM's nonlinear transfer, followed by variation of
+its bias. Preserve the noiseless stages and the clean drift result. Following
+the successful noiseless runs, add one simple Gaussian receiver-noise case to
+stage 4; do not introduce a noise sweep, physical shot/RIN models, bandwidth
+limitation, ISI, dispersion, timing errors, or ADC mismatch. Existing ADC
+quantization/saturation is retained. Fiber loss remains zero. Report ADC
+overrange if it occurs in the noisy run rather than attributing it to tracking.
 
 The system runs at 53.125 GBd (approximately 18.824 ps/symbol). The intended
 application is an ADC-based PAM4 IMDD optical receiver. A future 1310 nm/10 km
@@ -354,6 +356,21 @@ The implemented initial profile is 64 pre-drift groups, 1024 ramp groups, and
 (0 to +0.314159 rad), constant within each ADC group. This replaces the earlier
 unspecified small endpoint shift with one explicit starting experiment; use
 `RAMP_WORDS` and `DRIFT_DELTA_V` to vary it if needed. No local run is claimed.
+
+The user subsequently reported the noiseless result: frozen MZM 5109/172032
+errors/bits; oracle and adaptive each 0/172032. Preserve that result. Add one
+sampled Gaussian ADC-input noise case at sigma=3 LSB (93.75 mV differential RMS),
+seed 20261205, with the same bias profile and three shared-sample receivers.
+Acquire/calibrate without noise, then enable noise for all measured phases.
+Use `results/mzm_bias_drift_noise_2k`, keeping the clean folder separate.
+
+This small extension illustrates residual random errors and estimator jitter;
+it does not change the initial-calibration story or require another figure/SNR
+sweep. Keep the existing known-noiseless midpoint oracle, with its scope stated.
+Verify errors using TX labels captured at ADC sampling time, not by inferring
+classes from noisy ADC codes. Labels are verification only. Report actual error
+counts, measured noise RMS, and overrange; nonzero oracle/adaptive BER is allowed
+but not guaranteed for a finite run. Noise results remain unverified until run.
 
 Update the runtime oracle from the known bias and noiseless ADC conversion, not
 from adaptive estimates. Quantization may make true means/thresholds move in

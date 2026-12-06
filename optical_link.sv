@@ -51,6 +51,7 @@ module optical_link #(
     input  logic rx_adapt_enable,
     input  logic rx_adapt_freeze,
     input  real mzm_bias_offset_v,    // Added to MZM_V_BIAS; tie to zero for static runs
+    input  real rx_noise_v,           // Differential receiver noise at ADC input; zero disables
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
@@ -73,6 +74,7 @@ module optical_link #(
     wire [63:0] serializer_data [B_DAC-1:0];
     wire [B_DAC-1:0] lane_parallel_clocks;
     real afe_p, afe_n;
+    real adc_input_p, adc_input_n;
     real p_opt_tx, p_opt_rx, i_pd_out;
     real tia_p, tia_n;
     wire signed [B_DSP-1:0] rx_dsp_data [63:0];
@@ -142,8 +144,13 @@ module optical_link #(
         .v_p_in(tia_p), .v_n_in(tia_n), .v_p_out(afe_p), .v_n_out(afe_n)
     );
 
+    // A single shared noise value changes only differential voltage, not common
+    // mode. The bench generates it before each sampling edge. Default benches
+    // tie this input to zero, preserving the noiseless link.
+    assign adc_input_p = afe_p + rx_noise_v/2.0;
+    assign adc_input_n = afe_n - rx_noise_v/2.0;
     adc #(.B_ADC(B_ADC), .V_FS_DIFF(ADC_FS_DIFF)) adc_converter (
-        .clk(clk_sample), .rst(rst), .v_p(afe_p), .v_n(afe_n),
+        .clk(clk_sample), .rst(rst), .v_p(adc_input_p), .v_n(adc_input_n),
         .adc_data_out(samples), .valid_out(adc_valid)
     );
 

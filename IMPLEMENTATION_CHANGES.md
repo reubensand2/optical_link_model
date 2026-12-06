@@ -143,3 +143,16 @@
 - Saves tracking CSV and per-phase BER/error metrics; checks unchanged frozen
   estimates, headroom, sample labels, and checker masks. No compilation or link
   simulation was run; user validation is pending.
+
+## 2026-12-05 — One Gaussian-noise drift comparison
+
+- User reported clean drift BER: frozen 5109/172032; oracle/adaptive 0/172032.
+  Added one shared differential-voltage noise input before the ADC; older
+  benches tie it to zero. The drift bench defaults to 3 LSB RMS (93.75 mV),
+  seeded with 20261205. Acquisition/calibration stay noiseless.
+- `NOISE_SIGMA_LSB=0` restores the clean experiment. Noisy output defaults to
+  `results/mzm_bias_drift_noise_2k`, preserving prior results. No sweep was added.
+- Verification now captures TX symbol labels at the ADC edge instead of inferring
+  classes from noisy codes. Labels never enter adaptation. Oracle errors are
+  allowed with noise; summary logs measured noise statistics and overrange.
+- No compilation or simulation was run; noise results await user confirmation.
