@@ -44,7 +44,7 @@ module tb_mzm_adaptive_ber #(
         .MZM_V_BIAS(TEST_MZM_V_BIAS), .RX_USE_EXTERNAL_THRESHOLDS(1'b1),
         .RX_ENABLE_ADAPTATION(1'b1), .RX_ADAPT_MU(TEST_MU),
         .RX_INIT_LEVEL_0(L0), .RX_INIT_LEVEL_1(L1),
-        .RX_INIT_LEVEL_2(L2), .RX_INIT_LEVEL_3(L3)) dut (.*);
+        .RX_INIT_LEVEL_2(L2), .RX_INIT_LEVEL_3(L3)) dut (.mzm_bias_offset_v(0.0), .*);
     always #18.824 clk_half_rate = ~clk_half_rate;
     always #9.412 clk_sample = ~clk_sample;
 

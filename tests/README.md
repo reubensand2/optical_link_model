@@ -246,6 +246,63 @@ bench verifies the checker mask against noiseless true labels but does not feed
 that information into the tracker. No compilation or simulation was run for
 this adaptive edit; the user will validate it.
 
+## Stage 4: maintaining calibration under MZM bias drift
+
+The user confirmed the adaptive static experiment on both platforms. For drift,
+the frozen receiver starts from the calibrated MZM midpoints (approximately
+-30.5/0/+30.5), NOT the frozen linear thresholds -16.5/0/+16.5.
+
+```bash
+mkdir -p results/mzm_bias_drift_2k
+xrun -64bit -sv -f tests/mzm_bias_drift.f -top tb_mzm_bias_drift
+```
+
+The bench has one optical link/ADC. Its DSP sample groups feed three receivers:
+`frozen_mzm`, `oracle`, and `adaptive`. After oracle PRBS acquisition, both level
+trackers calibrate at nominal bias from the linear initialization. The bench
+requires their level errors to be below 1e-6 LSB before starting the experiment.
+It then sets `adapt_freeze=1` only on the frozen receiver, leaving adaptive mode
+selected; its learned static calibration must remain exactly unchanged thereafter.
+The oracle uses the true quantized levels at each sampled bias. No oracle levels
+enter either tracker's update.
+
+Defaults: 1024 calibration words (excluded), 64 pre-drift words, 1024 ramp words,
+and 256 post-drift words. The measurement is 172,032 bits per receiver, over
+identical windows. The effective bias ramps from -3 V to -2.4 V: a +0.6 V offset,
+equivalent to +0.314159 rad at Vpi=6 V, over 65,536 symbols (about 1.234 us).
+This is an accelerated drift experiment, not a measured thermal time constant.
+
+Runtime plusargs: `CALIBRATE_WORDS`, `PRE_WORDS`, `RAMP_WORDS`, `POST_WORDS`,
+`DRIFT_DELTA_V`, and `RESULTS_DIR`. For example, `+RAMP_WORDS=256` makes the same
+offset ramp four times faster. All phase lengths must be positive. `TEST_MU`
+remains an elaboration parameter. Bias changes only between ADC groups and
+stays constant within each 64-sample group. The bench checks monotonicity,
+distinct quantized levels, and calculated headroom throughout the ramp.
+
+The runtime MZM input is `bias_offset_v`, passed through `optical_link` as
+`mzm_bias_offset_v`, and added to the static `V_BIAS`. Earlier benches explicitly
+tie it to zero. The oracle thresholds and experiment phase markers are delayed
+with the sampled data through the RX pipeline; they are not computed from the
+new analog bias while an old group is being sliced. All three checkers acquire
+once; counter clearing excludes startup/calibration while reference phase keeps
+advancing. No counters are reset during the measured pre/ramp/post phases.
+
+Outputs: `summary.json` and `tracking.csv` in `results/mzm_bias_drift_2k`. Summary
+includes frozen thresholds, per-receiver total and pre/ramp/post BER, threshold
+RMSE/peak error, and adaptive post-ramp recovery. Recovery uses 5% of the final
+minimum spacing for four consecutive groups; symbol counts are relative to the
+start of the post-ramp hold. A null value means the criterion was not confirmed.
+The CSV has phase 0/1/2 (pre/ramp/post), bias, true ADC levels, all three sets of
+thresholds, end-of-group errors, and per-word/cumulative bit errors. It records
+one row per measured group (1344 rows for the default run).
+
+Calculated endpoint levels are approximately -34/-2/+31/+50, with current oracle
+midpoints -18/+14.5/+40.5. A frozen +30.5 boundary should eventually misclassify
+the +31 inner level; adaptive/oracle behavior will be measured, not assumed.
+The bench checks each PRBS error mask against the noiseless level labels and
+fails if the oracle produces errors (which would indicate a modeling/alignment
+problem). No compilation or link simulation was run for this drift edit.
+
 ## Timing and interface
 
 - `clk_half_rate`: nominal 26.5625 GHz, with DAC updates on both edges.

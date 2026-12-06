@@ -129,3 +129,17 @@
   trace plus final estimates/error metrics. Characterization plotter unchanged.
 - Edits only: no compiler, simulation, or test script was run. Branch unchanged;
   the user will create the adaptive branch and validate results.
+
+## 2026-12-05 — Bias drift and frozen MZM calibration
+
+- User confirmed static adaptation on both simulators; working branch is
+  `mzm_w_bias`. Added runtime MZM bias offset; all earlier benches tie it to zero.
+- Added `tb_mzm_bias_drift` and file list: one shared ADC/DSP stream feeds frozen,
+  current-oracle, and continuously adaptive receivers. After nominal calibration,
+  `adapt_freeze` holds one tracker's learned MZM midpoints near -30.5/0/+30.5.
+  Linear-reference thresholds are not this experiment's frozen baseline.
+- Default offset is +0.6 V over 1024 groups, with pre/post holds. Oracle values
+  and phase markers are aligned to sampled groups; checker phase stays intact.
+- Saves tracking CSV and per-phase BER/error metrics; checks unchanged frozen
+  estimates, headroom, sample labels, and checker masks. No compilation or link
+  simulation was run; user validation is pending.

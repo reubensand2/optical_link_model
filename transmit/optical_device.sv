@@ -5,16 +5,19 @@ module optical_device #(
 ) (
     input real v_p,
     input real v_n,
+    input real bias_offset_v, // Runtime differential bias offset; zero for static runs
     output real p_opt_out
 );
     localparam real PI = 3.14159265358979323846;
+    real v_diff;
 
     // Lossless, memoryless push-pull MZM intensity response. v_p-v_n is already
     // differential; no extra factor of two is applied. V_BIAS is an effective
     // phase-bias voltage, independent of the electrical input common mode.
     // V_BIAS=-V_PI/2 gives P=P_LASER/2 at zero drive and positive dP/dV.
-    // No noise, bandwidth limitation, or bias drift is modeled here.
+    // The bench supplies bias drift through bias_offset_v; no noise/bandwidth model.
     always_comb begin
-        p_opt_out = 0.5 * P_LASER * (1.0 + $cos(PI * (V_BIAS + v_p - v_n) / V_PI));
+        v_diff = v_p - v_n;
+        p_opt_out = 0.5 * P_LASER * (1.0 + $cos(PI * (V_BIAS + bias_offset_v + v_diff) / V_PI));
     end
 endmodule

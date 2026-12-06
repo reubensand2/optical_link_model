@@ -341,6 +341,20 @@ linear thresholds as this stage's fixed baseline. If the adaptive static case
 failed to converge, resolve or report that
 limitation before claiming a successfully initialized drift experiment.
 
+Implementation: `tb_mzm_bias_drift` on `mzm_w_bias`, with a shared ADC/DSP stream
+for all three receivers. Both trackers first converge at nominal bias, then one
+freezes its calibrated estimates (approximately -30.5/0/+30.5 midpoints) while
+the other continues updating. The oracle and phase tags follow each sampled
+group through the pipeline. Earlier static benches tie the added runtime bias
+offset to zero. Static adaptation was confirmed on both platforms; drift results
+are pending user validation.
+
+The implemented initial profile is 64 pre-drift groups, 1024 ramp groups, and
+256 post-drift groups, after 1024 calibration groups. Bias offset is 0 to +0.6 V
+(0 to +0.314159 rad), constant within each ADC group. This replaces the earlier
+unspecified small endpoint shift with one explicit starting experiment; use
+`RAMP_WORDS` and `DRIFT_DELTA_V` to vary it if needed. No local run is claimed.
+
 Update the runtime oracle from the known bias and noiseless ADC conversion, not
 from adaptive estimates. Quantization may make true means/thresholds move in
 steps. Preserve checker phase and include the entire drift transient. Do not

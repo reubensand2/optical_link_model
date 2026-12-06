@@ -46,7 +46,7 @@ module tb_mzm_frozen_ber #(
                    .MZM_V_BIAS(TEST_MZM_V_BIAS), .RX_THRESH_LOW(T_LOW),
                    .RX_THRESH_MID(T_MID), .RX_THRESH_HIGH(T_HIGH),
                    .RX_USE_EXTERNAL_THRESHOLDS(1'b1)) dut (
-        .rx_adapt_enable(1'b0), .rx_adapt_freeze(1'b0), .*);
+        .rx_adapt_enable(1'b0), .rx_adapt_freeze(1'b0), .mzm_bias_offset_v(0.0), .*);
     always #18.824 clk_half_rate = ~clk_half_rate;
     always #9.412 clk_sample = ~clk_sample;
 

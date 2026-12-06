@@ -1,6 +1,6 @@
 `timescale 1ps / 1fs
 
-// IMDD link: TX -> static nonlinear MZM -> fiber -> photodiode -> TIA -> RX.
+// IMDD link: TX -> nonlinear MZM (optional bias drift) -> fiber -> PD/TIA -> RX.
 // serial_data_out is the complete signed DAC input word at each sample time.
 // Optical interfaces carry power in watts. The optical blocks are clockless;
 // other analog blocks remain ideal.
@@ -50,6 +50,7 @@ module optical_link #(
     input  real rx_threshold_high,
     input  logic rx_adapt_enable,
     input  logic rx_adapt_freeze,
+    input  real mzm_bias_offset_v,    // Added to MZM_V_BIAS; tie to zero for static runs
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
     output wire signed [B_DAC-1:0] serial_data_out,
@@ -122,7 +123,7 @@ module optical_link #(
 
     optical_device #(.P_LASER(LASER_POWER), .V_PI(MZM_V_PI),
                      .V_BIAS(MZM_V_BIAS)) modulator (
-        .v_p(v_p), .v_n(v_n), .p_opt_out(p_opt_tx)
+        .v_p(v_p), .v_n(v_n), .bias_offset_v(mzm_bias_offset_v), .p_opt_out(p_opt_tx)
     );
 
     optical_fiber #(.LOSS_DB(FIBER_LOSS_DB)) channel (
