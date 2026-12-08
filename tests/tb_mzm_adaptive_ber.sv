@@ -61,7 +61,9 @@ module tb_mzm_adaptive_ber #(
         end
     end
 
-    integer settle_words=1024, measure_words=10000, trace_words=1024;
+    // TRACE_WORDS=0 records every group; a positive limit keeps a short trace
+    // plus the final state for longer BER runs. Logging never controls adaptation.
+    integer settle_words=1024, measure_words=10000, trace_words=0;
     string results_dir="results/mzm_adaptive_2k";
     integer ignored, summary_fd, trace_fd, levels_fd, code, true_class;
     integer mzm_levels [0:3], sample_classes [0:63];
@@ -151,7 +153,7 @@ module tb_mzm_adaptive_ber #(
             convergence_symbols=64*(processed_words-3);
             convergence_confirmed_symbols=64*processed_words;
         end
-        if (processed_words<=trace_words)
+        if (trace_words==0 || processed_words<=trace_words)
             write_trace(settling ? "settling" : "measurement");
     endtask
 
@@ -280,7 +282,7 @@ module tb_mzm_adaptive_ber #(
             2*steady_samples!=bit_count || error_count!=predicted_steady_errors ||
             visits_total!=64*processed_words)
             $fatal(1,"Adaptive word count, phase, visit count, or BER check failed");
-        if (processed_words>trace_words) write_trace("final");
+        if (trace_words>0 && processed_words>trace_words) write_trace("final");
         save_results();
         $finish;
     end

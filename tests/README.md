@@ -229,11 +229,23 @@ skip updates. Unvisited classes retain their estimates. Class visits count
 decisions while in adaptive mode, including when estimates are frozen.
 
 Saved output is `summary.json`, `level_errors.csv`, and `convergence.csv`.
-The trace contains initial state, end-of-group estimates/midpoints/error for the
-first `TRACE_WORDS` groups (default 1024), and a final row if the run is longer.
-It does not grow with every word of a long BER run. Its `window_bits/errors`
+The trace contains initial state and end-of-group estimates/midpoints/error.
+`TRACE_WORDS=0` (the default) records every group; a positive value records only
+the first requested groups plus a final row if the run is longer. Use a positive
+limit for long BER runs to reduce CSV size. Its `window_bits/errors`
 columns reset between settling and measurement; `adaptive_symbols` and estimator
 visit counts continue. All states are end-of-group, not per-sample thresholds.
+
+Plot the three thresholds against elapsed time, with known-level midpoint
+references, showing the first 50 ns to make startup convergence visible:
+
+```sh
+python tests/plot_adaptive_thresholds.py results/mzm_adaptive_2k
+```
+
+This saves `threshold_convergence.png` and `.svg` in that results directory.
+Use `--end-ns 30` to choose a different interval, or `--full-range` for the
+entire recorded duration. The saved trace and simulation are unchanged.
 The existing characterization plotter is unchanged; this is a separate trace format.
 
 Summary metrics include transient and steady-state BER, final threshold RMSE,
