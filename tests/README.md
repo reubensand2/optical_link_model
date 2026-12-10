@@ -38,15 +38,24 @@ All link blocks are instantiated inside `optical_link`.
   updates. The bench uses 18.824 ps half-rate edge spacing and 9.412 ps sampling
   half periods, approximating the target rates at 1 fs precision.
 - `clk_parallel`: TX word clock, nominal 830.078125 MHz.
+- `rx_clk_parallel`: ADC-generated RX word clock, `clk_sample/64`, also nominal
+  830.078125 MHz. The ADC publishes a group on its 64th sampling rising edge;
+  the RX clock rises on the following sampling falling edge, giving the output
+  bank half a sample period of setup time. It falls 32 sample periods later.
+  Reset holds it low, and its first rising edge follows the first complete group.
 - `rst`: active-low asynchronous reset; pulse low before operation.
-- `adc_valid`: marks publication of 64 ADC samples, for one sampling-clock cycle.
-- `recovered_valid`: marks a complete recovered word after the RX rate matcher.
-  This replaces the old `rx_clk_parallel` port; it is a valid strobe, not a clock.
-- RX processing and the checker use `clk_sample`, with valid signals enabling
-  one operation per word. This ideal-model scheduling does not require hardware
-  parallel DSP to operate at the sampling frequency.
-- `check_en`: keep low through startup. Low on a sampling edge clears the checker
-  measurement and requires phase reacquisition.
+- `adc_valid`: word availability, low until the first completed ADC group and
+  high thereafter until reset. The sample bank changes once per parallel period.
+- `recovered_valid`: a complete recovered word is available at the RX interface.
+  Valid is measured in RX parallel cycles; continuous traffic keeps it high.
+  Count words on `posedge rx_clk_parallel`, not on valid rising edges or sample edges.
+- RX DSP, slicer, demapper, rate-matcher interfaces, and checker all use
+  `rx_clk_parallel`. At successive RX rising edges: capture ADC word, slice,
+  demap, then check. Registered stages consume the previous stage's prior value.
+  The rate matcher remains a combinational bypass, with no asynchronous CDC.
+- `check_en`: may remain high through startup. Invalid words are ignored and
+  zero/unknown/nonmatching acquisition candidates are rejected. Low on an RX
+  parallel edge clears the checker measurement and requires phase reacquisition.
 - `check_clear_counts`: synchronous clear of counters and last error results,
   without losing phase or acquisition progress. If asserted on a valid-word edge,
   that word advances the reference but is excluded from measurement.
@@ -70,7 +79,8 @@ reacquisition. A bit slip requires explicitly lowering `check_en` or resetting;
 the latest measured word's result. Unknown measured bits count individually as
 errors. BER is `error_count / bit_count` when the denominator is nonzero.
 
-The link bench waits for validated lock, clears counters, and measures 10,000
+The link bench enables the checker from startup, waits for validated lock,
+clears counters for one RX parallel cycle, and measures 10,000
 words (1,280,000 bits). The watchdog also bounds acquisition time. This measures
 post-acquisition BER; startup errors are not included.
 

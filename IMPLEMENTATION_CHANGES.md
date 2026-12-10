@@ -40,3 +40,20 @@
   initial classifications. Improvement is tested rather than assumed.
 - Retained stage branches and shared receiver comparisons. This update changes
   documentation only; no new simulations or receiver/device code were added.
+
+## 2026-12-09 — ADC-aligned RX parallel clock
+
+- ADC now generates `rx_clk_parallel` (sampling clock / 64), exposed by the link.
+  Each rising edge occurs half a sample period after publication of a complete
+  word; the clock remains low until the first word and has 50% duty cycle.
+- RX DSP, slicer, demapper, rate-matcher interfaces, and checker use this clock.
+  Valid signals remain, but represent parallel-cycle availability: ADC valid
+  stays high after its first word, and continuous recovered traffic stays valid.
+- Link bench keeps the checker enabled from startup, waits for validated lock,
+  clears counters for one RX cycle, then counts words on RX clock edges.
+- Added an ADC handoff test for sample order, no lost/duplicate groups, clock
+  phase/period/duty cycle, and reset during a partial group. ADC group size must
+  be even and at least two. Updated interface and run instructions in tests/README.md.
+- Local vvp tests passed: ADC handoff/reset and 1,280,000 ideal-link bits with
+  zero errors. Icarus emitted fresh runnable files but returned nonzero after
+  warnings, as previously observed. Xrun server validation remains pending.

@@ -31,10 +31,11 @@ module optical_link #(
     input  logic clk_half_rate,       // 26.5625 GHz for 53.125 GS/s
     input  logic clk_sample,          // 53.125 GHz; sample halfway between DAC updates
     input  logic rst,                 // Active low
-    input  logic check_en,            // Enable after the full pipeline fills
+    input  logic check_en,            // May stay high through startup; validates lock
     input  logic check_clear_counts,  // Clear BER results without losing phase
     input  real fir_taps [N_TAPS-1:0], // Reserved for the TX FIR; currently unused
     output wire clk_parallel,        // 830.078125 MHz at the target rate
+    output wire rx_clk_parallel,     // ADC-aligned RX word clock, clk_sample/64
     output wire signed [B_DAC-1:0] serial_data_out,
     output real v_p,
     output real v_n,
@@ -126,35 +127,35 @@ module optical_link #(
 
     adc #(.B_ADC(B_ADC), .V_FS_DIFF(ADC_FS_DIFF)) adc_converter (
         .clk(clk_sample), .rst(rst), .v_p(afe_p), .v_n(afe_n),
-        .adc_data_out(samples), .valid_out(adc_valid)
+        .adc_data_out(samples), .valid_out(adc_valid), .clk_parallel(rx_clk_parallel)
     );
 
     rx_dsp #(.B_ADC(B_ADC), .B_DSP(B_DSP), .N_TAPS(N_TAPS)) rx_dsp_bypass (
-        .clk(clk_sample), .rst(rst), .valid_in(adc_valid),
+        .clk(rx_clk_parallel), .rst(rst), .valid_in(adc_valid),
         .adc_data_in(samples), .fir_taps(fir_taps),
         .dsp_data(rx_dsp_data), .valid_out(rx_dsp_valid)
     );
 
     rx_slicer #(.B_DSP(B_DSP), .THRESH_LOW(RX_THRESH_LOW),
                 .THRESH_MID(RX_THRESH_MID), .THRESH_HIGH(RX_THRESH_HIGH)) slicer (
-        .clk(clk_sample), .rst(rst), .valid_in(rx_dsp_valid),
+        .clk(rx_clk_parallel), .rst(rst), .valid_in(rx_dsp_valid),
         .dsp_data(rx_dsp_data), .pam4_symbols(rx_symbols), .valid_out(slicer_valid)
     );
 
     symbol_demapper demapper (
-        .clk(clk_sample), .rst(rst), .valid_in(slicer_valid),
+        .clk(rx_clk_parallel), .rst(rst), .valid_in(slicer_valid),
         .pam4_symbols(rx_symbols), .data_out(demapped_bits), .valid_out(demapper_valid)
     );
 
     rate_match_rx rx_rate_matcher (
-        .clk_input(clk_sample), .clk_output(clk_sample), .rst(rst),
+        .clk_input(rx_clk_parallel), .clk_output(rx_clk_parallel), .rst(rst),
         .data_in(demapped_bits), .valid_in(demapper_valid),
         .data_out(recovered_bits), .valid_out(recovered_valid),
         .fifo_full(), .fifo_empty()
     );
 
     prbs13_checker_128b #(.ACQUIRE_WORDS(CHECK_ACQUIRE_WORDS)) prbs_check (
-        .clk(clk_sample), .rst_n(rst), .en(check_en),
+        .clk(rx_clk_parallel), .rst_n(rst), .en(check_en),
         .clear_counts(check_clear_counts),
         .valid_in(recovered_valid), .data_in(recovered_bits),
         .ready(checker_ready), .global_error(global_error),

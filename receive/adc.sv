@@ -1,5 +1,5 @@
 module adc #(
-    parameter int unsigned N_SYMBOLS = 64,  // Must be positive
+    parameter int unsigned N_SYMBOLS = 64,  // Must be even and >= 2
     parameter int unsigned B_ADC = 7,      // ADC resolution; 3..30 for this model
     parameter real V_FS_DIFF = 4.0         // Differential input range, volts
 ) (
@@ -9,7 +9,8 @@ module adc #(
     input real      v_n,
 
     output logic signed [B_ADC-1:0] adc_data_out [N_SYMBOLS-1:0],
-    output logic valid_out // One sampling-clock cycle per complete output group
+    output logic valid_out, // Word available; held high after first complete group
+    output logic clk_parallel // clk/N_SYMBOLS; capture on rising edges
 );
     localparam real V_LSB = V_FS_DIFF / (2.0**B_ADC);
     localparam int MAX_CODE = (2**(B_ADC-1))-1;
@@ -17,6 +18,19 @@ module adc #(
 
     logic signed [B_ADC-1:0] sample_buffer [N_SYMBOLS-1:0];
     integer sample_index;
+
+    // Publish on a sampling rising edge, capture on the following falling edge.
+    // The output bank therefore has half a sampling period of setup time before
+    // each parallel rising edge. No parallel edges occur before the first word.
+    // This is an ideal related-clock interface, not an asynchronous CDC bridge.
+    always_ff @(negedge clk or negedge rst) begin
+        if (!rst)
+            clk_parallel <= 1'b0;
+        else if (valid_out && sample_index == 0)
+            clk_parallel <= 1'b1;
+        else if (sample_index == N_SYMBOLS/2)
+            clk_parallel <= 1'b0;
+    end
 
     // Ideal time-interleaving behavior: each edge fills the next logical lane.
     // Lane 0 is earliest in time. No explicit SAR or 8x8 hierarchy is modeled.
@@ -33,7 +47,6 @@ module adc #(
                 adc_data_out[i] <= '0;
             end
         end else begin
-            valid_out <= 1'b0;
             code_real = (v_p-v_n) / V_LSB;
 
             // Saturate before real-to-integer conversion. $rtoi truncates,

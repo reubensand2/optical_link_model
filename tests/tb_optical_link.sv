@@ -6,10 +6,10 @@ module tb_optical_link;
     logic clk_half_rate = 0;
     logic clk_sample = 0;
     logic rst = 1;
-    logic check_en = 0;
+    logic check_en = 1;
     logic check_clear_counts = 0;
     real fir_taps [2:0];
-    wire clk_parallel, adc_valid, recovered_valid;
+    wire clk_parallel, rx_clk_parallel, adc_valid, recovered_valid;
     real v_p, v_n;
     wire signed [6:0] serial_data_out;
     wire signed [6:0] samples [63:0];
@@ -29,21 +29,19 @@ module tb_optical_link;
         #1 rst = 0;
         #100 rst = 1;
 
-        // Allow the pipeline to fill; configured impairments remain active.
-        repeat (20) @(posedge recovered_valid);
-        #1 check_en = 1;
-        // Acquisition may retry under impairments; the watchdog bounds waiting.
+        // Checker is enabled throughout startup. Valid gating and validated
+        // acquisition reject pipeline fill data; the watchdog bounds waiting.
         wait (checker_ready === 1'b1);
-        @(negedge clk_sample);
+        @(negedge rx_clk_parallel);
         check_clear_counts = 1;
-        @(negedge clk_sample);
+        @(negedge rx_clk_parallel);
         check_clear_counts = 0;
 
         // Candidate/validation words and counter-clear edges are excluded.
         // Count only valid recovered words, including words containing errors.
         repeat (MEASURE_WORDS) begin
-            @(posedge clk_sample);
-            while (!recovered_valid) @(posedge clk_sample);
+            @(posedge rx_clk_parallel);
+            while (!recovered_valid) @(posedge rx_clk_parallel);
             if ($isunknown(recovered_bits))
                 $fatal(1, "Unknown recovered bits; BER measurement is invalid");
             #1; // Allow the checker's nonblocking counter updates to complete.
@@ -52,6 +50,8 @@ module tb_optical_link;
         ber = real'(error_count) / real'(bit_count);
         if (bit_count != 128*MEASURE_WORDS)
             $fatal(1, "Unexpected compared-bit count: %0d", bit_count);
+        if (error_count !== 64'd0)
+            $fatal(1, "Ideal link has nonzero or unknown error count: %0d", error_count);
         $display("Compared bits: %0d", bit_count);
         $display("Bit errors:    %0d", error_count);
         $display("BER:           %.12g", ber);
